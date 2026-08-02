@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Saved Billing Archives stored on device phone memory.">
+    <meta name="theme-color" content="#2e7d32">
+    <link rel="manifest" href="./manifest.json">
+    <title>Saved Archives — Radhaswami Weighbridge</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="./static/css/style.css">
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-custom sticky-top">
+    <div class="container">
+        <a class="navbar-brand" href="./index.html">
+            ⚖️ Radhaswami Weighbridge
+            <span class="brand-sub">Computerised Weighbridge System • 📱 Phone Offline Mode</span>
+        </a>
+        <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navMenu">
+            <ul class="navbar-nav ms-auto gap-1">
+                <li class="nav-item"><a class="nav-link" href="./index.html" id="nav-upload">📤 Upload</a></li>
+                <li class="nav-item"><a class="nav-link active" href="./history.html" id="nav-history">📁 Saved Archives</a></li>
+                <li class="nav-item"><a class="nav-link" href="./settings.html" id="nav-settings">⚙️ Settings</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<div class="page-wrapper">
+    <h1 class="page-title fade-up">Saved Phone Archives</h1>
+    <p class="page-subtitle fade-up">All generated invoices and ZIP billing records remain permanently stored in your phone memory until you delete them.</p>
+
+    <div class="glass-card fade-up">
+        <h2>📁 Device Storage Archives</h2>
+        <p style="color:var(--text-muted);font-size:.82rem;margin-bottom:1.5rem;">
+            Tap "Download ZIP" to export or re-share past billing periods directly from local memory without an internet connection.
+        </p>
+        <div id="archivesList">
+            <p style="color:var(--text-muted); text-align:center; padding:2rem;">Reading phone storage memory…</p>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="./static/js/storage.js"></script>
+<script src="./static/js/billing_engine.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(function(){});
+}
+
+(function() {
+    const toasts = document.getElementById('toastContainer');
+    const archivesList = document.getElementById('archivesList');
+
+    function toast(msg, type) {
+        const el = document.createElement('div');
+        el.className = 'toast-msg ' + type;
+        el.textContent = msg;
+        toasts.appendChild(el);
+        setTimeout(() => el.remove(), 4500);
+    }
+
+    async function loadArchives() {
+        try {
+            const archives = await window.WeighDB.archives.getArchives();
+            if (!archives || archives.length === 0) {
+                archivesList.innerHTML = `
+                    <div style="text-align:center; padding:3rem 1rem;">
+                        <div style="font-size:3rem; opacity:0.6; margin-bottom:0.8rem;">📦</div>
+                        <h4 style="color:var(--text-secondary); font-size:1.1rem;">No Billing Archives Found</h4>
+                        <p style="color:var(--text-muted); font-size:0.9rem; max-width:400px; margin:0 auto;">When you upload a weighbridge CSV on the main page, your generated billing ZIP files will be securely stored here in your phone memory.</p>
+                        <a href="./index.html" class="btn-accent mt-3" style="text-decoration:none; display:inline-flex;">📤 Process New CSV</a>
+                    </div>`;
+                return;
+            }
+
+            let html = '<div class="list-group list-group-flush">';
+            for (const item of archives) {
+                const dateStr = new Date(item.timestamp).toLocaleString();
+                const sizeMb = (item.blob.size / (1024 * 1024)).toFixed(2);
+                html += `
+                <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-3" style="background:transparent; border-color:var(--border); color:var(--text-primary); padding:1.25rem 0.5rem;">
+                    <div>
+                        <div style="font-weight:700; font-size:1.15rem; color:var(--accent-light); display:flex; align-items:center; gap:8px;">
+                            <span>📦</span> ${item.monthYear || 'Billing Archive'}
+                        </div>
+                        <div style="font-size:0.88rem; color:var(--text-secondary); margin-top:4px;">
+                            File: <b style="color:#fff;">${item.filename}</b> (${sizeMb} MB) • <b style="color:var(--gold);">${item.totalParties}</b> Parties
+                        </div>
+                        <div style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">Generated: ${dateStr} • Total Billing: Rs. ${(item.totalAmount||0).toLocaleString()}/-</div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button class="btn-outline btn-sm download-btn" data-id="${item.id}" style="padding:0.5rem 1rem; font-size:0.85rem; font-weight:600;">📥 Download ZIP</button>
+                        <button class="btn-danger-sm delete-btn" data-id="${item.id}" style="padding:0.5rem 0.9rem; font-size:0.85rem;">🗑️ Delete</button>
+                    </div>
+                </div>`;
+            }
+            html += '</div>';
+            archivesList.innerHTML = html;
+
+            archivesList.querySelectorAll('.download-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const id = parseInt(btn.dataset.id);
+                    const archs = await window.WeighDB.archives.getArchives();
+                    const match = archs.find(a => a.id === id);
+                    if (match && match.blob) {
+                        window.WeighEngine.downloadBlob(match.blob, match.filename);
+                        toast('Starting download from device memory…', 'success');
+                    }
+                });
+            });
+
+            archivesList.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    if (!confirm('Permanently delete this archive from phone memory?')) return;
+                    const id = parseInt(btn.dataset.id);
+                    await window.WeighDB.archives.deleteArchive(id);
+                    toast('Archive deleted from phone memory', 'success');
+                    loadArchives();
+                });
+            });
+        } catch (err) {
+            console.error('Failed to load archives:', err);
+            archivesList.innerHTML = '<p style="color:var(--danger); text-align:center; padding:1.5rem;">Could not load phone storage: ' + err.message + '</p>';
+        }
+    }
+
+    loadArchives();
+})();
+</script>
+</body>
+</html>

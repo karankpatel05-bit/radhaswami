@@ -1,15 +1,22 @@
-const CACHE_NAME = 'weighbridge-v1';
+const CACHE_NAME = 'weighbridge-offline-v2';
 const STATIC_ASSETS = [
     '/',
     '/settings',
     '/static/css/style.css',
+    '/static/js/storage.js',
+    '/static/js/billing_engine.js',
     '/manifest.json',
+    '/static/icon-192.png',
+    '/static/icon-512.png',
     'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css',
     'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js',
-    'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap'
+    'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap',
+    'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
 ];
 
-// Install — cache static assets
+// Install — pre-cache all static assets and CDN libraries for complete offline phone operation
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CACHE_NAME).then(cache => cache.addAll(STATIC_ASSETS))
@@ -27,14 +34,9 @@ self.addEventListener('activate', event => {
     self.clients.claim();
 });
 
-// Fetch — network first for API, cache first for static
+// Fetch — Cache first for all cached assets, falling back to network and caching new requests
 self.addEventListener('fetch', event => {
-    const url = new URL(event.request.url);
-
-    // Always go to network for API calls and POST requests
-    if (url.pathname.startsWith('/api/') || event.request.method !== 'GET') {
-        return;
-    }
+    if (event.request.method !== 'GET') return;
 
     event.respondWith(
         caches.match(event.request).then(cached => {
