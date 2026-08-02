@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Configure standard charges and company concession rates.">
+    <meta name="theme-color" content="#2e7d32">
+    <link rel="manifest" href="/manifest.json">
+    <title>Settings — Radhaswami Weighbridge</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-custom sticky-top">
+    <div class="container">
+        <a class="navbar-brand" href="/">
+            ⚖️ Radhaswami Weighbridge
+            <span class="brand-sub">Computerised Weighbridge System</span>
+        </a>
+        <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navMenu">
+            <ul class="navbar-nav ms-auto gap-1">
+                <li class="nav-item"><a class="nav-link" href="/" id="nav-upload">📤 Upload</a></li>
+                <li class="nav-item"><a class="nav-link active" href="/settings" id="nav-settings">⚙️ Settings</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<div class="page-wrapper">
+    <h1 class="page-title fade-up">Settings</h1>
+    <p class="page-subtitle fade-up">Configure global rate slabs and per-party concession rates.</p>
+
+    <!-- ───────── GLOBAL STANDARD CHARGES ───────── -->
+    <div class="glass-card fade-up mb-4" id="chargesCard">
+        <h2>📊 Global Standard Charges</h2>
+        <p style="color:var(--text-muted);font-size:.82rem;margin-bottom:1rem">
+            Rate correction tiers: if a logged rate ≤ threshold → apply the standard rate.
+            Change these once and they apply to all parties.
+        </p>
+
+        <div class="row g-2 mb-3">
+            <div class="col-5">
+                <label class="form-label-dark">Max Logged Rate (≤)</label>
+                <input type="number" class="form-dark" id="newMaxRate" placeholder="e.g. 125" step="any">
+            </div>
+            <div class="col-5">
+                <label class="form-label-dark">Standard Rate</label>
+                <input type="number" class="form-dark" id="newStdRate" placeholder="e.g. 100" step="any">
+            </div>
+            <div class="col-2 d-flex align-items-end">
+                <button class="btn-accent w-100" id="addChargeBtn" style="padding:.55rem">+ Add</button>
+            </div>
+        </div>
+
+        <table class="table-dark-custom">
+            <thead><tr><th>Max Logged Rate</th><th>Standard Rate</th><th style="width:90px">Actions</th></tr></thead>
+            <tbody id="chargesBody">
+                <tr class="empty-row"><td colspan="3">Loading…</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- ───────── COMPANY CONCESSIONS ───────── -->
+    <div class="glass-card fade-up" id="companiesCard">
+        <h2>🏢 Party Concessions</h2>
+        <p style="color:var(--text-muted);font-size:.82rem;margin-bottom:1rem">
+            Select a party to set its concession rates per slab. Parties without concessions pay the standard rate.
+        </p>
+
+        <!-- Add new company -->
+        <div class="row g-2 mb-3">
+            <div class="col-8">
+                <label class="form-label-dark">Party Name</label>
+                <input type="text" class="form-dark" id="newCompanyName" placeholder="e.g. DJ MALI">
+            </div>
+            <div class="col-4 d-flex align-items-end">
+                <button class="btn-accent w-100" id="addCompanyBtn" style="padding:.55rem">+ Add Party</button>
+            </div>
+        </div>
+
+        <!-- Select existing company -->
+        <div class="mb-3">
+            <label class="form-label-dark">Select Party to Edit</label>
+            <select class="form-dark" id="companySelect">
+                <option value="">— Choose a party —</option>
+            </select>
+        </div>
+
+        <!-- Concession editor for selected company -->
+        <div id="concessionEditor" style="display:none">
+            <div class="company-select-card selected">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <strong id="editingCompanyName" style="font-size:1rem"></strong>
+                    <div class="d-flex gap-2">
+                        <button class="btn-success-sm" id="saveConcBtn">💾 Save</button>
+                        <button class="btn-danger-sm" id="delCompBtn">🗑️ Delete</button>
+                    </div>
+                </div>
+                <table class="table-dark-custom">
+                    <thead><tr><th>Standard Rate (Slab)</th><th>Concession Rate</th></tr></thead>
+                    <tbody id="concessionBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- List of all companies (read-only summary) -->
+        <div class="section-divider"></div>
+        <h2 style="font-size:.95rem">All Configured Parties</h2>
+        <div id="companySummary"></div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/static/sw.js').catch(function(){});
+}
+
+(function(){
+    const toasts = document.getElementById('toastContainer');
+    function toast(m,t){const e=document.createElement('div');e.className='toast-msg '+t;e.textContent=m;toasts.appendChild(e);setTimeout(()=>e.remove(),4500)}
+    async function api(url,opts={}){
+        const r=await fetch(url,{headers:{'Content-Type':'application/json'},...opts});
+        if(!r.ok&&r.status!==204){const e=await r.json().catch(()=>({}));throw new Error(e.error||'Request failed')}
+        return r.status===204?null:r.json();
+    }
+
+    let allCharges = [];
+    let allCompanies = [];
+    let selectedCompanyId = null;
+
+    /* ── Standard Charges ── */
+    async function loadCharges(){
+        allCharges = await api('/api/charges');
+        const tbody = document.getElementById('chargesBody');
+        if(!allCharges.length){
+            tbody.innerHTML='<tr class="empty-row"><td colspan="3">No tiers configured yet.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = allCharges.map(c=>`<tr>
+            <td>≤ ${c.max_logged_rate}</td><td>Rs. ${c.standard_rate}</td>
+            <td><button class="btn-danger-sm" onclick="deleteCharge(${c.id})">Delete</button></td>
+        </tr>`).join('');
+    }
+
+    document.getElementById('addChargeBtn').addEventListener('click',async()=>{
+        const mx=document.getElementById('newMaxRate').value;
+        const sr=document.getElementById('newStdRate').value;
+        if(!mx||!sr){toast('Fill both fields','error');return}
+        try{
+            await api('/api/charges',{method:'POST',body:JSON.stringify({max_logged_rate:mx,standard_rate:sr})});
+            toast('Tier added','success');
+            document.getElementById('newMaxRate').value='';
+            document.getElementById('newStdRate').value='';
+            loadCharges();
+            if(selectedCompanyId) showConcessionEditor(selectedCompanyId);
+        }catch(e){toast(e.message,'error')}
+    });
+
+    window.deleteCharge=async function(id){
+        try{await api('/api/charges/'+id,{method:'DELETE'});toast('Tier deleted','success');loadCharges()}catch(e){toast(e.message,'error')}
+    };
+
+    /* ── Companies ── */
+    async function loadCompanies(){
+        allCompanies = await api('/api/companies');
+        const select = document.getElementById('companySelect');
+        const current = select.value;
+        select.innerHTML = '<option value="">— Choose a party —</option>' +
+            allCompanies.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+        if(current) select.value = current;
+
+        // Summary list
+        const summary = document.getElementById('companySummary');
+        if(!allCompanies.length){
+            summary.innerHTML='<p style="color:var(--text-muted);text-align:center;padding:1rem">No parties configured.</p>';
+            return;
+        }
+        summary.innerHTML = allCompanies.map(co=>{
+            const concText = co.concessions.length
+                ? co.concessions.map(c=>`Rs.${c.standard_rate}→Rs.${c.concession_rate}`).join(', ')
+                : '<em style="color:var(--text-muted)">No concessions (pays standard)</em>';
+            return `<div style="padding:.5rem 0;border-bottom:1px solid var(--border);font-size:.85rem">
+                <strong>${co.name}</strong>: ${concText}
+            </div>`;
+        }).join('');
+    }
+
+    document.getElementById('addCompanyBtn').addEventListener('click',async()=>{
+        const name=document.getElementById('newCompanyName').value.trim();
+        if(!name){toast('Enter a party name','error');return}
+        try{
+            await api('/api/companies',{method:'POST',body:JSON.stringify({name,concessions:[]})});
+            toast(name+' added','success');
+            document.getElementById('newCompanyName').value='';
+            loadCompanies();
+        }catch(e){toast(e.message,'error')}
+    });
+
+    /* ── Concession Editor ── */
+    document.getElementById('companySelect').addEventListener('change', function(){
+        const id = this.value;
+        if(!id){
+            document.getElementById('concessionEditor').style.display='none';
+            selectedCompanyId = null;
+            return;
+        }
+        selectedCompanyId = parseInt(id);
+        showConcessionEditor(selectedCompanyId);
+    });
+
+    function showConcessionEditor(companyId){
+        const company = allCompanies.find(c=>c.id===companyId);
+        if(!company) return;
+
+        document.getElementById('concessionEditor').style.display='block';
+        document.getElementById('editingCompanyName').textContent = company.name;
+
+        const tbody = document.getElementById('concessionBody');
+        if(!allCharges.length){
+            tbody.innerHTML='<tr class="empty-row"><td colspan="2">Add standard charge tiers first.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = allCharges.map(ch=>{
+            const existing = company.concessions.find(c=>c.standard_rate===ch.standard_rate);
+            const val = existing ? existing.concession_rate : '';
+            return `<tr>
+                <td>Rs. ${ch.standard_rate}</td>
+                <td><input type="number" class="form-dark conc-input" data-std="${ch.standard_rate}"
+                    value="${val}" placeholder="Same as std (no concession)" step="any"
+                    style="max-width:200px;padding:.4rem .7rem"></td>
+            </tr>`;
+        }).join('');
+    }
+
+    document.getElementById('saveConcBtn').addEventListener('click',async()=>{
+        if(!selectedCompanyId) return;
+        const company = allCompanies.find(c=>c.id===selectedCompanyId);
+        const concessions = [];
+        document.querySelectorAll('#concessionBody .conc-input').forEach(inp=>{
+            if(inp.value){
+                concessions.push({
+                    standard_rate: parseFloat(inp.dataset.std),
+                    concession_rate: parseFloat(inp.value)
+                });
+            }
+        });
+        try{
+            await api('/api/companies/'+selectedCompanyId,{
+                method:'PUT',
+                body:JSON.stringify({name:company.name,concessions})
+            });
+            toast(company.name+' saved','success');
+            loadCompanies();
+        }catch(e){toast(e.message,'error')}
+    });
+
+    document.getElementById('delCompBtn').addEventListener('click',async()=>{
+        if(!selectedCompanyId) return;
+        if(!confirm('Delete this party?')) return;
+        try{
+            await api('/api/companies/'+selectedCompanyId,{method:'DELETE'});
+            toast('Deleted','success');
+            selectedCompanyId = null;
+            document.getElementById('concessionEditor').style.display='none';
+            document.getElementById('companySelect').value='';
+            loadCompanies();
+        }catch(e){toast(e.message,'error')}
+    });
+
+    /* ── Init ── */
+    loadCharges();
+    loadCompanies();
+})();
+</script>
+</body>
+</html>

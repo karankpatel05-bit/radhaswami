@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*$py.class
+instance/
+*.db
+.env
+venv/
+env/
+.venv/
+*.zip
+dj_mali_ref*
+bill_vn_ref*
+.gemini/
+.DS_Store
