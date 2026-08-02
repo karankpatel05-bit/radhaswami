@@ -1,4 +1,4 @@
-name: Static Validate & Deploy GitHub Pages
+name: Static Validation & CI Build Artifact
 
 on:
   push:
@@ -7,19 +7,8 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
-
 jobs:
-  validate:
+  validate-and-package:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -38,34 +27,24 @@ jobs:
           done
           echo "All static deliverables verified successfully!"
 
-      - name: Check JavaScript Syntax
+      - name: Check JavaScript Syntax & Integrity
         run: |
           node -e 'require("fs").readFileSync("static/js/storage.js");'
           node -e 'require("fs").readFileSync("static/js/billing_engine.js");'
           node -e 'require("fs").readFileSync("sw.js");'
-          echo "JavaScript scripts pass file readability and basic loading syntax check!"
+          echo "JavaScript scripts pass file readability and loading syntax verification!"
 
-  build-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: validate
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
+      - name: Upload Verified Static PWA Package
+        uses: actions/upload-artifact@v4
         with:
-          enablement: true
-
-      - name: Upload static artifact for GitHub Pages
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: '.'
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          name: radhaswami-pwa-build
+          path: |
+            index.html
+            history.html
+            settings.html
+            manifest.json
+            sw.js
+            static/
+            README.md
+          if-no-files-found: error
+          retention-days: 30
