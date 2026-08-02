@@ -1,4 +1,4 @@
-name: Static Validation & CI Build Artifact
+name: Build Radhaswami Android APK & Validate
 
 on:
   push:
@@ -8,43 +8,96 @@ on:
   workflow_dispatch:
 
 jobs:
-  validate-and-package:
+  build-apk:
     runs-on: ubuntu-latest
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
+      # 1. Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Validate Core Static Deliverables
+      # 2. Validate Core Static Deliverables
+      - name: Validate Core Static PWA Files
         run: |
-          echo "Checking presence and size of core PWA and HTML deliverables..."
+          echo "Verifying all required static client deliverables..."
           for file in index.html settings.html history.html manifest.json sw.js static/js/storage.js static/js/billing_engine.js static/css/style.css; do
             if [ -f "$file" ]; then
-              echo "✓ $file exists ($(stat -c%s "$file") bytes)"
+              echo "✓ $file verified ($(stat -c%s "$file") bytes)"
             else
               echo "✗ ERROR: Required deliverable $file is missing!"
               exit 1
             fi
           done
-          echo "All static deliverables verified successfully!"
 
-      - name: Check JavaScript Syntax & Integrity
+      # 3. Set up Java 17 for Android SDK
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      # 4. Accept licenses & install required Android components (API 34)
+      - name: Setup Android SDK components
         run: |
-          node -e 'require("fs").readFileSync("static/js/storage.js");'
-          node -e 'require("fs").readFileSync("static/js/billing_engine.js");'
-          node -e 'require("fs").readFileSync("sw.js");'
-          echo "JavaScript scripts pass file readability and loading syntax verification!"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
-      - name: Upload Verified Static PWA Package
+      # 5. Install Gradle 8.3 directly (no wrapper needed)
+      - name: Install Gradle 8.3
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-8.3-bin.zip -O /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt/gradle
+          echo "/opt/gradle/gradle-8.3/bin" >> $GITHUB_PATH
+
+      # 6. Generate app mipmap icons from high-res PWA logo
+      - name: Generate Android launcher icons
+        run: |
+          pip3 install Pillow
+          python3 - <<'EOF'
+          from PIL import Image
+          import os
+          img = Image.open('static/icon-512.png').convert('RGBA')
+          sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+          for density, size in sizes.items():
+              d = f'android/app/src/main/res/mipmap-{density}'
+              os.makedirs(d, exist_ok=True)
+              bg = Image.new('RGBA', (size, size), (27, 94, 32, 255))
+              s = int(size * 0.8)
+              r = img.resize((s, s), Image.LANCZOS)
+              o = (size - s) // 2
+              bg.paste(r, (o, o), r)
+              bg.convert('RGB').save(f'{d}/ic_launcher.png')
+              print(f'Created {d}/ic_launcher.png ({size}px)')
+          EOF
+
+      # 7. Package offline PWA web deliverables directly into Android app assets
+      - name: Copy PWA static files to Android assets
+        run: |
+          mkdir -p android/app/src/main/assets/www/static
+          cp index.html history.html settings.html manifest.json sw.js android/app/src/main/assets/www/
+          cp -r static/* android/app/src/main/assets/www/static/
+
+      # 8. Compile standalone Debug APK
+      - name: Build Android APK via Gradle
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      # 9. Locate compiled APK file
+      - name: Locate Compiled APK
+        run: find android -name "*.apk" 2>/dev/null
+
+      # 10. Publish APK as downloadable GitHub Build Artifact
+      - name: Upload Downloadable Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: radhaswami-pwa-build
-          path: |
-            index.html
-            history.html
-            settings.html
-            manifest.json
-            sw.js
-            static/
-            README.md
-          if-no-files-found: error
+          name: Radhaswami-Weighbridge-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+          if-no-files-found: error

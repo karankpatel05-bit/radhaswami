@@ -213,6 +213,15 @@
         },
 
         downloadBlob: function(blob, filename) {
+            if (window.AndroidBridge && window.AndroidBridge.saveBase64File) {
+                const reader = new FileReader();
+                reader.onloadend = function() {
+                    const base64Data = reader.result.split(',')[1];
+                    window.AndroidBridge.saveBase64File(base64Data, filename);
+                };
+                reader.readAsDataURL(blob);
+                return;
+            }
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
