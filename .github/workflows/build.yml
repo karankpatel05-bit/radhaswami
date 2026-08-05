@@ -24,7 +24,7 @@ jobs:
       - name: Validate Core Static PWA Files
         run: |
           echo "Verifying all required static client deliverables..."
-          for file in index.html settings.html history.html manifest.json sw.js static/js/storage.js static/js/billing_engine.js static/css/style.css; do
+          for file in index.html dashboard.html settings.html history.html manifest.json sw.js static/js/storage.js static/js/billing_engine.js static/css/style.css; do
             if [ -f "$file" ]; then
               echo "✓ $file verified ($(stat -c%s "$file") bytes)"
             else
@@ -81,7 +81,7 @@ jobs:
       - name: Copy PWA static files to Android assets
         run: |
           mkdir -p android/app/src/main/assets/www/static
-          cp index.html history.html settings.html manifest.json sw.js android/app/src/main/assets/www/
+          cp *.html manifest.json sw.js android/app/src/main/assets/www/
           cp -r static/* android/app/src/main/assets/www/static/
 
       # 8. Compile standalone Debug APK
