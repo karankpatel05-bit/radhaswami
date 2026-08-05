@@ -173,7 +173,7 @@
                 renderDiv.style.position = 'fixed';
                 renderDiv.style.left = '0';
                 renderDiv.style.top = '0';
-                renderDiv.style.zIndex = '-9999';
+                renderDiv.style.zIndex = '2000';
                 renderDiv.style.width = '1050px';
                 renderDiv.style.background = '#ffffff';
                 renderDiv.style.pointerEvents = 'none';
@@ -200,12 +200,13 @@
                 }
 
                 renderDiv.innerHTML = html;
+                await new Promise(resolve => setTimeout(resolve, 350));
 
                 const opt = {
                     margin: [8, 10, 8, 10],
                     filename: partyName.replace(/[^a-z0-9 _-]/gi, '_') + '.pdf',
                     image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true, logging: false, scrollX: 0, scrollY: 0, windowWidth: 1200 },
+                    html2canvas: { scale: 1.5, useCORS: true, allowTaint: true, logging: false, scrollX: 0, scrollY: 0, windowWidth: 1200 },
                     jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
                 };
 
@@ -223,11 +224,12 @@
                         onProgress(10 + Math.floor((i / totalParties) * 55) + 2, 100, 'Generating arrears statement: ' + partyName + '…');
                         const arrearsHtml = this.buildArrearsDOM(partyName, monthYear, previousArrears, grandTotal);
                         renderDiv.innerHTML = arrearsHtml;
+                        await new Promise(resolve => setTimeout(resolve, 350));
 
                         const arrearsOpt = {
                             margin: [10, 12, 10, 12],
                             image: { type: 'jpeg', quality: 0.98 },
-                            html2canvas: { scale: 2, useCORS: true, logging: false, scrollX: 0, scrollY: 0, windowWidth: 1200 },
+                            html2canvas: { scale: 1.5, useCORS: true, allowTaint: true, logging: false, scrollX: 0, scrollY: 0, windowWidth: 1200 },
                             jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
                         };
 
@@ -241,12 +243,13 @@
             onProgress(70, 100, 'Generating Monthly Billing Summary…');
             const summaryHtml = this.buildSummaryDOM(summaryData, monthYear, totalOverallAmount);
             renderDiv.innerHTML = summaryHtml;
+            await new Promise(resolve => setTimeout(resolve, 350));
 
             const summaryOpt = {
                 margin: [10, 12, 10, 12],
                 filename: 'SUMMARY_ALL_PARTIES_' + monthYear.replace(/\s+/g, '_').toUpperCase() + '.pdf',
                 image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: { scale: 2, useCORS: true, logging: false, scrollX: 0, scrollY: 0, windowWidth: 1200 },
+                html2canvas: { scale: 1.5, useCORS: true, allowTaint: true, logging: false, scrollX: 0, scrollY: 0, windowWidth: 1200 },
                 jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
             };
 
