@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Customer Payment & Arrears Tracking Dashboard — Radhaswami Weighbridge.">
+    <meta name="theme-color" content="#e65100">
+    <link rel="manifest" href="./manifest.json">
+    <title>Dashboard — Radhaswami Weighbridge</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="./static/css/style.css">
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-custom sticky-top">
+    <div class="container">
+        <a class="navbar-brand" href="./index.html">
+            ⚖️ Radhaswami Weighbridge
+            <span class="brand-sub">Computerised Weighbridge System • 📱 Phone Offline Mode</span>
+        </a>
+        <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navMenu">
+            <ul class="navbar-nav ms-auto gap-1">
+                <li class="nav-item"><a class="nav-link" href="./index.html" id="nav-upload">📤 Upload</a></li>
+                <li class="nav-item"><a class="nav-link" href="./history.html" id="nav-history">📁 Saved Archives</a></li>
+                <li class="nav-item"><a class="nav-link active" href="./dashboard.html" id="nav-dashboard">📊 Dashboard</a></li>
+                <li class="nav-item"><a class="nav-link" href="./settings.html" id="nav-settings">⚙️ Settings</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<div class="page-wrapper">
+    <h1 class="page-title fade-up">Financial & Arrears Dashboard</h1>
+    <p class="page-subtitle fade-up">Track customer credit balances, record payments, and monitor cumulative arrears carried across billing cycles (Excludes Cash Party).</p>
+
+    <!-- Summary Stats Cards -->
+    <div class="row g-3 my-3 fade-up" id="statsRow">
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-title">Total Billed</div>
+                <div class="stat-num" id="statBilled">Rs. 0</div>
+                <div class="stat-desc">Cumulative credit invoices</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-title">Total Collected</div>
+                <div class="stat-num text-success" id="statCollected">Rs. 0</div>
+                <div class="stat-desc">Received payments</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-title">Pending Arrears</div>
+                <div class="stat-num text-danger" id="statPending" style="color: #ff7043 !important;">Rs. 0</div>
+                <div class="stat-desc" id="statPartiesCount">0 parties with dues</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-title">Collection Rate</div>
+                <div class="stat-num text-info" id="statRate" style="color: #ffb74d !important;">0%</div>
+                <div class="stat-desc">Overall recovery</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 1: Pending Arrears Table -->
+    <div class="glass-card fade-up mb-4" id="pendingSection">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <div>
+                <h2 class="m-0">🚨 Parties with Outstanding Arrears</h2>
+                <span class="text-muted" style="font-size: 0.82rem;">Sorted by highest dues. Enter payment to auto-clear oldest pending month first.</span>
+            </div>
+            <div class="input-group" style="max-width: 260px;">
+                <span class="input-group-text bg-dark text-light border-secondary">🔍</span>
+                <input type="text" class="form-control form-control-sm bg-dark text-light border-secondary" id="searchPartyInput" placeholder="Search party name...">
+            </div>
+        </div>
+
+        <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
+            <table class="party-review-table" id="pendingTable">
+                <thead>
+                    <tr>
+                        <th style="width:40px;">#</th>
+                        <th>Party / Supplier</th>
+                        <th style="text-align:right;">Total Billed</th>
+                        <th style="text-align:right;">Paid</th>
+                        <th style="text-align:right; color:#ff7043;">Pending Due</th>
+                        <th style="text-align:center; width: 170px;">Quick Record Payment</th>
+                    </tr>
+                </thead>
+                <tbody id="pendingBody">
+                    <tr><td colspan="6" class="text-center text-muted py-4">Loading financial ledger...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Section 2: Monthly Ledger View -->
+    <div class="glass-card fade-up mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <div>
+                <h2 class="m-0">📅 Monthly Billing & Payment Logs</h2>
+                <span class="text-muted" style="font-size: 0.82rem;">Review payment completion status month-by-month.</span>
+            </div>
+            <select class="form-select form-select-sm bg-dark text-light border-secondary w-auto" id="monthSelector">
+                <option value="">No Billing Months Available</option>
+            </select>
+        </div>
+
+        <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
+            <table class="party-review-table" id="monthlyTable">
+                <thead>
+                    <tr>
+                        <th style="width:40px;">#</th>
+                        <th>Party / Supplier</th>
+                        <th style="text-align:right;">Month Bill</th>
+                        <th style="text-align:right;">Month Paid</th>
+                        <th style="text-align:right;">Month Due</th>
+                        <th style="text-align:center;">Status</th>
+                    </tr>
+                </thead>
+                <tbody id="monthlyBody">
+                    <tr><td colspan="6" class="text-center text-muted py-3">Select a month above to view details.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Party History Modal -->
+    <div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content text-light border-0" style="background: var(--surface); border: 1px solid var(--accent) !important;">
+                <div class="modal-header border-secondary">
+                    <h5 class="modal-title" id="historyModalTitle">Party Ledger History</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3 d-flex justify-content-between text-muted" style="font-size: 0.9rem;">
+                        <span id="modalTotalBilled">Total Billed: Rs. 0</span>
+                        <span id="modalTotalPaid" class="text-success">Paid: Rs. 0</span>
+                        <span id="modalTotalPending" style="color: #ff7043;">Arrears Due: Rs. 0</span>
+                    </div>
+                    <table class="party-review-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>Month</th>
+                                <th style="text-align:right;">Billed (Rs.)</th>
+                                <th style="text-align:right;">Paid (Rs.)</th>
+                                <th style="text-align:right;">Pending Due</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyModalBody"></tbody>
+                    </table>
+                </div>
+                <div class="modal-footer border-secondary">
+                    <button type="button" class="btn btn-outline-light btn-sm" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer Action -->
+    <div class="glass-card fade-up" style="padding:1.2rem; background:rgba(255,255,255,0.03);">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <span class="text-muted" style="font-size: 0.85rem;">💡 Need to process a new month's weighbridge log?</span>
+            </div>
+            <a href="./index.html" class="btn-outline" style="text-decoration: none; font-size: 0.88rem;">📤 Open CSV Upload</a>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="./static/js/storage.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(function(){});
+}
+
+(function() {
+    const toastContainer = document.getElementById('toastContainer');
+    const searchInput = document.getElementById('searchPartyInput');
+    const monthSelector = document.getElementById('monthSelector');
+
+    function toast(msg, type = 'success') {
+        const el = document.createElement('div');
+        el.className = 'toast-msg ' + type;
+        el.textContent = msg;
+        toastContainer.appendChild(el);
+        setTimeout(() => el.remove(), 4500);
+    }
+
+    // Load Dashboard Data
+    function loadDashboard() {
+        if (!window.WeighDB || !window.WeighDB.payments) {
+            toast('Payment DB engine error', 'error');
+            return;
+        }
+
+        // 1. Summary Stats
+        const stats = window.WeighDB.payments.getDashboardStats();
+        document.getElementById('statBilled').textContent = 'Rs. ' + stats.totalBilled.toLocaleString();
+        document.getElementById('statCollected').textContent = 'Rs. ' + stats.totalPaid.toLocaleString();
+        document.getElementById('statPending').textContent = 'Rs. ' + stats.totalPending.toLocaleString();
+        document.getElementById('statRate').textContent = stats.collectionPct + '%';
+        document.getElementById('statPartiesCount').textContent = stats.pendingParties + ' parties with dues';
+
+        // 2. Pending Parties Table
+        renderPendingParties();
+
+        // 3. Populate Month Selector
+        const months = window.WeighDB.payments.getAllMonths();
+        if (months.length > 0) {
+            let opts = '';
+            months.forEach((m, idx) => {
+                opts += '<option value="' + m + '" ' + (idx === 0 ? 'selected' : '') + '>' + m + '</option>';
+            });
+            monthSelector.innerHTML = opts;
+            renderMonthSummary(months[0]);
+        } else {
+            monthSelector.innerHTML = '<option value="">No Billing Months Available</option>';
+            document.getElementById('monthlyBody').innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">No monthly records in storage yet. Upload a CSV to get started.</td></tr>';
+        }
+    }
+
+    function renderPendingParties(filter = '') {
+        const pendingParties = window.WeighDB.payments.getAllPendingParties();
+        const tbody = document.getElementById('pendingBody');
+        const filtered = pendingParties.filter(p => p.name.toLowerCase().includes(filter.toLowerCase()));
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">🎉 All credit accounts settled! No outstanding arrears.</td></tr>';
+            return;
+        }
+
+        let html = '';
+        filtered.forEach((p, idx) => {
+            html += 
+                '<tr data-party="' + p.name + '">' +
+                    '<td style="text-align:center; color:var(--text-muted); font-size:.85rem;">' + (idx + 1) + '</td>' +
+                    '<td style="font-weight:600;"><a href="#" class="party-link" data-party="' + p.name + '" style="color:var(--accent-light); text-decoration:underline;">' + p.name + '</a></td>' +
+                    '<td style="text-align:right;">Rs. ' + p.totalBilled.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#81c784;">Rs. ' + p.totalPaid.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; font-weight:800; color:#ff7043;">Rs. ' + p.totalPending.toLocaleString() + '</td>' +
+                    '<td style="text-align:center;">' +
+                        '<div class="d-flex align-items-center justify-content-center gap-1">' +
+                            '<input type="number" class="conc-input-inline pay-amt-input" placeholder="Amount" step="any" style="width:85px; text-align:right; font-size:0.85rem;">' +
+                            '<button type="button" class="btn-accent btn-sm py-1 px-2 btn-record-pay" data-party="' + p.name + '" data-pending="' + p.totalPending + '">Save</button>' +
+                        '</div>' +
+                    '</td>' +
+                '</tr>';
+        });
+
+        tbody.innerHTML = html;
+
+        // Attach Quick Record Pay handlers (FIFO auto-allocation)
+        tbody.querySelectorAll('.btn-record-pay').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const partyName = this.dataset.party;
+                const row = this.closest('tr');
+                const input = row.querySelector('.pay-amt-input');
+                let payAmt = parseFloat(input.value);
+
+                if (!payAmt || payAmt <= 0) {
+                    toast('Please enter a valid payment amount', 'error');
+                    return;
+                }
+
+                // Get party's pending months and allocate payment FIFO (oldest first)
+                const ledger = window.WeighDB.payments.getPartyLedger(partyName);
+                let remainingPay = payAmt;
+                let appliedCount = 0;
+
+                for (let i = 0; i < ledger.length; i++) {
+                    if (remainingPay <= 0) break;
+                    const entry = ledger[i];
+                    if (entry.pending > 0) {
+                        const toApply = Math.min(entry.pending, remainingPay);
+                        window.WeighDB.payments.recordPayment(entry.monthYear, partyName, toApply);
+                        remainingPay -= toApply;
+                        appliedCount++;
+                    }
+                }
+
+                // If they paid more than pending arrears, record remainder against the most recent month
+                if (remainingPay > 0 && ledger.length > 0) {
+                    const latestMonth = ledger[ledger.length - 1].monthYear;
+                    window.WeighDB.payments.recordPayment(latestMonth, partyName, remainingPay);
+                }
+
+                toast('✅ Recorded payment of Rs. ' + payAmt.toLocaleString() + ' for ' + partyName, 'success');
+                loadDashboard();
+            });
+        });
+
+        // Attach Party Modal View
+        tbody.querySelectorAll('.party-link').forEach(link => {
+            link.addEventListener('click', function(e) {
+                e.preventDefault();
+                showPartyModal(this.dataset.party);
+            });
+        });
+    }
+
+    function renderMonthSummary(monthYear) {
+        if (!monthYear) return;
+        const list = window.WeighDB.payments.getMonthSummary(monthYear);
+        const tbody = document.getElementById('monthlyBody');
+
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">No records found for this month.</td></tr>';
+            return;
+        }
+
+        let html = '';
+        list.forEach((item, idx) => {
+            let statusBadge = item.pending <= 0 ? 
+                '<span class="badge bg-success">Fully Paid</span>' : 
+                '<span class="badge bg-warning text-dark">Arrears Pending (Rs. ' + item.pending.toLocaleString() + ')</span>';
+
+            html += 
+                '<tr>' +
+                    '<td style="text-align:center; color:var(--text-muted);">' + (idx + 1) + '</td>' +
+                    '<td style="font-weight:600;">' + item.name + '</td>' +
+                    '<td style="text-align:right;">Rs. ' + item.billed.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#81c784;">Rs. ' + item.totalPaid.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#ff7043; font-weight:700;">Rs. ' + item.pending.toLocaleString() + '</td>' +
+                    '<td style="text-align:center;">' + statusBadge + '</td>' +
+                '</tr>';
+        });
+
+        tbody.innerHTML = html;
+    }
+
+    function showPartyModal(partyName) {
+        const history = window.WeighDB.payments.getPartyLedger(partyName);
+        document.getElementById('historyModalTitle').textContent = '📒 Ledger History: ' + partyName;
+        
+        let totalB = 0, totalP = 0, totalPending = 0;
+        let html = '';
+        history.forEach(h => {
+            totalB += h.billed;
+            totalP += h.totalPaid;
+            totalPending += h.pending;
+            html += 
+                '<tr>' +
+                    '<td><strong>' + h.monthYear + '</strong></td>' +
+                    '<td style="text-align:right;">Rs. ' + h.billed.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#81c784;">Rs. ' + h.totalPaid.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; font-weight:700; color:' + (h.pending > 0 ? '#ff7043' : '#81c784') + ';">Rs. ' + h.pending.toLocaleString() + '</td>' +
+                '</tr>';
+        });
+
+        document.getElementById('modalTotalBilled').textContent = 'Total Billed: Rs. ' + totalB.toLocaleString();
+        document.getElementById('modalTotalPaid').textContent = 'Paid: Rs. ' + totalP.toLocaleString();
+        document.getElementById('modalTotalPending').textContent = 'Arrears Due: Rs. ' + totalPending.toLocaleString();
+        document.getElementById('historyModalBody').innerHTML = html || '<tr><td colspan="4" class="text-center text-muted">No history recorded.</td></tr>';
+
+        const modal = new bootstrap.Modal(document.getElementById('historyModal'));
+        modal.show();
+    }
+
+    // Event Listeners
+    searchInput.addEventListener('input', (e) => renderPendingParties(e.target.value));
+    monthSelector.addEventListener('change', (e) => renderMonthSummary(e.target.value));
+
+    // Initial Load
+    loadDashboard();
+})();
+</script>
+</body>
+</html>

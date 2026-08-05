@@ -180,7 +180,7 @@
             for (let i = 0; i < totalParties; i++) {
                 const partyName = suppliers[i];
                 const partyRows = groups[partyName];
-                onProgress(10 + Math.floor((i / totalParties) * 70), 100, 'Generating PDF ' + (i + 1) + '/' + totalParties + ': ' + partyName + '…');
+                onProgress(10 + Math.floor((i / totalParties) * 55), 100, 'Generating PDF ' + (i + 1) + '/' + totalParties + ': ' + partyName + '…');
 
                 const { html, grandTotal } = this.buildInvoiceDOM(partyName, partyRows, monthYear);
                 totalOverallAmount += grandTotal;
@@ -190,6 +190,11 @@
                     trips: partyRows.length,
                     total: grandTotal
                 });
+
+                // Save billing record to payment ledger (CASH PARTY auto-excluded inside PaymentDB)
+                if (window.WeighDB && window.WeighDB.payments) {
+                    window.WeighDB.payments.saveBillingRecord(monthYear, partyName, grandTotal);
+                }
 
                 renderDiv.innerHTML = html;
 
@@ -204,10 +209,33 @@
                 const pdfBlob = await html2pdf().set(opt).from(renderDiv).output('blob');
                 const safeFileName = partyName.replace(/[^a-z0-9 _-]/gi, '_').trim() || 'Invoice';
                 zip.file(safeFileName + '.pdf', pdfBlob);
+
+                // Generate arrears statement if party has pending arrears (skip CASH PARTY)
+                if (partyName.toUpperCase() !== 'CASH PARTY' && window.WeighDB && window.WeighDB.payments) {
+                    const arrears = window.WeighDB.payments.getPendingArrears(partyName);
+                    // Arrears = previous unpaid; current month billed is already recorded but unpaid
+                    // We want arrears from PREVIOUS months only (exclude current)
+                    const previousArrears = arrears - grandTotal;
+                    if (previousArrears > 0) {
+                        onProgress(10 + Math.floor((i / totalParties) * 55) + 2, 100, 'Generating arrears statement: ' + partyName + '…');
+                        const arrearsHtml = this.buildArrearsDOM(partyName, monthYear, previousArrears, grandTotal);
+                        renderDiv.innerHTML = arrearsHtml;
+
+                        const arrearsOpt = {
+                            margin: [10, 12, 10, 12],
+                            image: { type: 'jpeg', quality: 0.98 },
+                            html2canvas: { scale: 2, useCORS: true, logging: false },
+                            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                        };
+
+                        const arrearsPdf = await html2pdf().set(arrearsOpt).from(renderDiv).output('blob');
+                        zip.file('ARREARS_' + safeFileName + '.pdf', arrearsPdf);
+                    }
+                }
             }
 
             // Generate Monthly Billing Summary PDF
-            onProgress(82, 100, 'Generating Monthly Billing Summary…');
+            onProgress(70, 100, 'Generating Monthly Billing Summary…');
             const summaryHtml = this.buildSummaryDOM(summaryData, monthYear, totalOverallAmount);
             renderDiv.innerHTML = summaryHtml;
 
@@ -224,7 +252,7 @@
 
             renderDiv.innerHTML = '';
 
-            onProgress(90, 100, 'Packaging offline ZIP file…');
+            onProgress(85, 100, 'Packaging offline ZIP file…');
             const zipBlob = await zip.generateAsync({ type: 'blob' });
 
             const timeStamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
@@ -242,6 +270,10 @@
 
             onProgress(100, 100, 'Done! Downloading ZIP…');
             this.downloadBlob(zipBlob, zipFileName);
+
+            // Return analysis info alongside saved record for Step 3 payment entry
+            savedRecord.analysisMonthYear = monthYear;
+            savedRecord.analysisSummary = summaryData;
             return savedRecord;
         },
 
@@ -401,6 +433,65 @@
             '</div>';
 
             return { html, grandTotal };
+        },
+
+        /**
+         * Build Arrears Statement PDF DOM for parties with unpaid balances from previous months.
+         */
+        buildArrearsDOM: function(partyName, currentMonth, previousArrears, currentMonthBilled) {
+            const netPayable = previousArrears + currentMonthBilled;
+            let historyHtml = '';
+
+            // Get payment history from ledger
+            if (window.WeighDB && window.WeighDB.payments) {
+                const history = window.WeighDB.payments.getPartyLedger(partyName);
+                history.forEach(function(entry, idx) {
+                    const paidColor = entry.pending > 0 ? '#e65100' : '#43a047';
+                    historyHtml +=
+                        '<tr style="border-bottom:1px solid #e0e0e0;">' +
+                            '<td style="padding:8px 12px; font-size:12px;">' + entry.monthYear + '</td>' +
+                            '<td style="padding:8px 12px; text-align:right; font-size:12px;">Rs. ' + entry.billed.toLocaleString() + '</td>' +
+                            '<td style="padding:8px 12px; text-align:right; font-size:12px; color:#43a047;">Rs. ' + entry.totalPaid.toLocaleString() + '</td>' +
+                            '<td style="padding:8px 12px; text-align:right; font-size:12px; font-weight:700; color:' + paidColor + ';">Rs. ' + entry.pending.toLocaleString() + '</td>' +
+                        '</tr>';
+                });
+            }
+
+            return '<div style="font-family:\'Segoe UI\',Tahoma,Geneva,Verdana,sans-serif; background:#fff; color:#333; padding:20px; width:100%;">' +
+                '<div style="background:linear-gradient(135deg,#e65100,#ef6c00); color:#fff; text-align:center; padding:18px 20px 14px; border-radius:4px; margin-bottom:20px;">' +
+                    '<h1 style="margin:0; font-size:20px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; color:#fff;">RADHASWAMI COMPUTERISED WEIGHBRIDGE</h1>' +
+                    '<div style="font-size:11px; opacity:0.95; margin-top:4px;">8/A, Navdurga Estate, Opp. Forge & Blower, B/h. Water Tank, Naroda Road, Ahmedabad-380 025</div>' +
+                '</div>' +
+                '<h2 style="text-align:center; font-size:16px; font-weight:700; color:#e65100; margin-bottom:5px;">ARREARS STATEMENT</h2>' +
+                '<div style="text-align:center; font-size:12px; color:#555; margin-bottom:15px;">Party: <b>' + partyName + '</b> | Current Period: <b>' + currentMonth + '</b></div>' +
+                '<div style="width:60px; height:3px; background:linear-gradient(135deg,#e65100,#ef6c00); margin:0 auto 20px;"></div>' +
+                '<table style="width:100%; border-collapse:collapse; margin-bottom:20px;">' +
+                    '<thead><tr style="background:#f5f5f5; border-bottom:2px solid #e65100;">' +
+                        '<th style="padding:10px 12px; text-align:left; font-size:11px; color:#e65100; text-transform:uppercase;">Month</th>' +
+                        '<th style="padding:10px 12px; text-align:right; font-size:11px; color:#e65100; text-transform:uppercase;">Billed</th>' +
+                        '<th style="padding:10px 12px; text-align:right; font-size:11px; color:#e65100; text-transform:uppercase;">Paid</th>' +
+                        '<th style="padding:10px 12px; text-align:right; font-size:11px; color:#e65100; text-transform:uppercase;">Pending</th>' +
+                    '</tr></thead>' +
+                    '<tbody>' + historyHtml + '</tbody>' +
+                '</table>' +
+                '<div style="display:flex; justify-content:flex-end;">' +
+                    '<table style="width:300px; border-collapse:collapse; border:2px solid #e65100; font-size:13px;">' +
+                        '<tr style="background:#fff3e0;">' +
+                            '<td style="padding:10px 15px; font-weight:700; border:1px solid #e65100;">Previous Arrears:</td>' +
+                            '<td style="padding:10px 15px; text-align:right; font-weight:800; color:#e65100; border:1px solid #e65100;">Rs. ' + previousArrears.toLocaleString() + '/-</td>' +
+                        '</tr>' +
+                        '<tr>' +
+                            '<td style="padding:10px 15px; font-weight:700; border:1px solid #e65100;">Current Month (' + currentMonth + '):</td>' +
+                            '<td style="padding:10px 15px; text-align:right; font-weight:700; border:1px solid #e65100;">Rs. ' + currentMonthBilled.toLocaleString() + '/-</td>' +
+                        '</tr>' +
+                        '<tr style="background:#e65100; color:#fff;">' +
+                            '<td style="padding:12px 15px; font-weight:800; font-size:14px; border:1px solid #e65100;">NET PAYABLE:</td>' +
+                            '<td style="padding:12px 15px; text-align:right; font-weight:800; font-size:14px; border:1px solid #e65100;">Rs. ' + netPayable.toLocaleString() + '/-</td>' +
+                        '</tr>' +
+                    '</table>' +
+                '</div>' +
+                '<div style="margin-top:30px; font-size:10px; color:#999; border-top:1px solid #eee; padding-top:10px; text-align:center;">Subject to Ahmedabad Jurisdiction</div>' +
+            '</div>';
         }
     };
 

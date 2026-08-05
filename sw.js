@@ -1,9 +1,10 @@
-const CACHE_NAME = 'weighbridge-offline-v3';
+const CACHE_NAME = 'weighbridge-offline-v4';
 const STATIC_ASSETS = [
     './',
     './index.html',
     './history.html',
     './settings.html',
+    './dashboard.html',
     './static/css/style.css',
     './static/js/storage.js',
     './static/js/billing_engine.js',
