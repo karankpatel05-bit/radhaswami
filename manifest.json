@@ -3,8 +3,8 @@
   "short_name": "WeighBill",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0a1a0e",
-  "theme_color": "#2e7d32",
+  "background_color": "#1a1a2e",
+  "theme_color": "#e65100",
   "description": "100% Offline client-side automated weighbridge billing system with persistent mobile memory.",
   "icons": [
     {

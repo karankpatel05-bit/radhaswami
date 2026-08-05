@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Radhaswami Computerised Weighbridge — Offline Client-Side Billing Automation.">
-    <meta name="theme-color" content="#2e7d32">
+    <meta name="theme-color" content="#e65100">
     <link rel="manifest" href="./manifest.json">
     <title>Upload Logs — Radhaswami Weighbridge</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -40,7 +40,7 @@
     <div class="spinner"></div>
     <p id="loadingStatus" style="font-weight:600; font-size:1.05rem; color:#fff; text-align:center;">Initializing local phone engine…</p>
     <div class="progress" style="width:260px; height:8px; background:rgba(255,255,255,0.15); border-radius:4px; overflow:hidden; margin-top:5px;">
-        <div id="progressBar" class="progress-bar" role="progressbar" style="width:0%; background:#2ecc71; transition:width 0.3s ease;"></div>
+        <div id="progressBar" class="progress-bar" role="progressbar" style="width:0%; background:#ef6c00; transition:width 0.3s ease;"></div>
     </div>
 </div>
 
@@ -48,11 +48,11 @@
 
 <div class="page-wrapper">
     <h1 class="page-title fade-up">Offline Weighbridge Billing</h1>
-    <p class="page-subtitle fade-up">Process monthly CSV logs directly on your phone with zero internet required. All generated invoices are safely stored in your device storage until deleted.</p>
+    <p class="page-subtitle fade-up">Process monthly CSV logs directly on your phone. Upload → Review Rates → Generate Bills.</p>
 
-    <!-- Upload Card -->
-    <div class="glass-card fade-up">
-        <h2>📂 New CSV Billing Batch</h2>
+    <!-- ═══════ STEP 1: Upload CSV ═══════ -->
+    <div class="glass-card fade-up" id="step1Card">
+        <h2>📂 Step 1: Select CSV Billing Log</h2>
         <div class="drop-zone" id="dropZone">
             <span class="icon">📄</span>
             <p>Drag &amp; drop your <strong>.csv</strong> weighbridge log file here</p>
@@ -62,10 +62,48 @@
         <input type="file" id="fileInput" accept=".csv" hidden>
 
         <div class="d-flex justify-content-between align-items-center mt-4">
-            <span style="font-size:0.85rem; color:var(--accent-light);">⚡ Local Mobile CPU Execution</span>
-            <button class="btn-accent" id="processBtn" disabled>
-                <span>⚡</span> Generate &amp; Save ZIP
+            <span style="font-size:0.85rem; color:var(--text-muted);">⚡ Auto-analyzes on your phone CPU</span>
+            <button class="btn-accent" id="analyzeBtn" disabled>
+                <span>🔍</span> Analyze CSV
             </button>
+        </div>
+    </div>
+
+    <!-- ═══════ STEP 2: Party Review & Rate Customizer ═══════ -->
+    <div class="analysis-panel" id="step2Panel">
+        <div class="glass-card fade-up mt-4" id="step2Card">
+            <h2>🏢 Step 2: Detected Parties &amp; Rate Customizer</h2>
+            <p style="color:var(--text-muted); font-size:.82rem; margin-bottom:1rem;">
+                Below are all the companies found in your CSV log. Review their trips and edit <strong>Concession Rates</strong> before generating bills. Rates are saved to your phone memory automatically.
+            </p>
+
+            <!-- Summary badges -->
+            <div class="d-flex flex-wrap gap-2 mb-3" id="analysisBadges"></div>
+
+            <!-- Party review table -->
+            <div style="overflow-x:auto; -webkit-overflow-scrolling:touch; margin-bottom:1rem;">
+                <table class="party-review-table" id="partyReviewTable">
+                    <thead>
+                        <tr>
+                            <th style="width:40px;">#</th>
+                            <th>Party / Supplier</th>
+                            <th style="text-align:center;">Trips</th>
+                            <th style="text-align:right;">Std Amount (Rs.)</th>
+                            <th style="text-align:center; width:100px;">Concession Rate</th>
+                            <th style="text-align:right;">Final Amount (Rs.)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="partyReviewBody"></tbody>
+                    <tfoot id="partyReviewFoot"></tfoot>
+                </table>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <button class="btn-outline" id="backToStep1Btn">← Back to CSV Selection</button>
+                <button class="btn-accent" id="generateBtn" style="padding:.7rem 2rem; font-size:1rem;">
+                    🚀 Confirm Rates &amp; Generate Billing ZIP
+                </button>
+            </div>
         </div>
     </div>
 
@@ -91,15 +129,20 @@ if ('serviceWorker' in navigator) {
 }
 
 (function() {
-    const dropZone    = document.getElementById('dropZone');
-    const fileInput   = document.getElementById('fileInput');
-    const fileName    = document.getElementById('fileName');
-    const processBtn  = document.getElementById('processBtn');
-    const overlay     = document.getElementById('loadingOverlay');
-    const statusText  = document.getElementById('loadingStatus');
-    const progressBar = document.getElementById('progressBar');
-    const toasts      = document.getElementById('toastContainer');
-    let selectedFile  = null;
+    const dropZone     = document.getElementById('dropZone');
+    const fileInput    = document.getElementById('fileInput');
+    const fileName     = document.getElementById('fileName');
+    const analyzeBtn   = document.getElementById('analyzeBtn');
+    const step1Card    = document.getElementById('step1Card');
+    const step2Panel   = document.getElementById('step2Panel');
+    const generateBtn  = document.getElementById('generateBtn');
+    const backBtn      = document.getElementById('backToStep1Btn');
+    const overlay      = document.getElementById('loadingOverlay');
+    const statusText   = document.getElementById('loadingStatus');
+    const progressBar  = document.getElementById('progressBar');
+    const toasts       = document.getElementById('toastContainer');
+    let selectedFile   = null;
+    let currentAnalysis = null;
 
     function toast(msg, type) {
         const el = document.createElement('div');
@@ -109,6 +152,7 @@ if ('serviceWorker' in navigator) {
         setTimeout(() => el.remove(), 4500);
     }
 
+    // ── Drag & Drop ──
     ['dragenter','dragover'].forEach(e => dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.add('dragover'); }));
     ['dragleave','drop'].forEach(e => dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.remove('dragover'); }));
 
@@ -125,17 +169,163 @@ if ('serviceWorker' in navigator) {
         if (!f.name.toLowerCase().endsWith('.csv')) { toast('Please select a .csv file', 'error'); return; }
         selectedFile = f;
         fileName.textContent = '📄 ' + f.name + ' (' + Math.round(f.size/1024) + ' KB)';
-        processBtn.disabled = false;
+        analyzeBtn.disabled = false;
+        // Reset step 2 if visible
+        step2Panel.classList.remove('active');
+        currentAnalysis = null;
     }
 
-    processBtn.addEventListener('click', async () => {
+    // ── STEP 1: Analyze ──
+    analyzeBtn.addEventListener('click', async () => {
         if (!selectedFile) return;
+        analyzeBtn.disabled = true;
         overlay.classList.add('active');
-        processBtn.disabled = true;
+        statusText.textContent = 'Analyzing CSV data on your phone…';
+        progressBar.style.width = '30%';
+
+        try {
+            currentAnalysis = await window.WeighEngine.analyzeCSV(selectedFile);
+            progressBar.style.width = '100%';
+            overlay.classList.remove('active');
+            renderAnalysisPanel(currentAnalysis);
+            toast('✅ ' + currentAnalysis.suppliers.length + ' parties detected! Review rates below.', 'success');
+        } catch (e) {
+            console.error(e);
+            toast(e.message || 'Analysis failed', 'error');
+            overlay.classList.remove('active');
+            analyzeBtn.disabled = false;
+        }
+    });
+
+    // ── Render Analysis Panel ──
+    function renderAnalysisPanel(analysis) {
+        const { groups, suppliers, monthYear } = analysis;
+        const totalParties = suppliers.length;
+        let totalTrips = 0;
+        let totalAmount = 0;
+
+        // Build summary badges
+        suppliers.forEach(s => { totalTrips += groups[s].length; });
+
+        const tbody = document.getElementById('partyReviewBody');
+        let rowsHtml = '';
+        suppliers.forEach((name, idx) => {
+            const partyRows = groups[name];
+            const trips = partyRows.length;
+            const stdAmount = partyRows.reduce((s, r) => s + r.std_rate, 0);
+            const concAmount = partyRows.reduce((s, r) => s + r.concession_rate, 0);
+            totalAmount += concAmount;
+
+            // Determine current concession rate for this party (use the first row's rate as representative)
+            const currentConcRate = partyRows.length > 0 ? partyRows[0].concession_rate : '';
+
+            rowsHtml +=
+                '<tr data-party="' + name + '">' +
+                    '<td style="text-align:center; font-size:.82rem; color:var(--text-muted);">' + (idx + 1) + '</td>' +
+                    '<td style="font-weight:600; color:#fff;">' + name + '</td>' +
+                    '<td style="text-align:center;">' + trips + '</td>' +
+                    '<td style="text-align:right;">Rs. ' + stdAmount.toLocaleString() + '</td>' +
+                    '<td style="text-align:center;"><input type="number" class="conc-input-inline" data-party="' + name + '" value="' + currentConcRate + '" step="any"></td>' +
+                    '<td style="text-align:right; font-weight:700; color:var(--accent-light);" class="final-amount-cell">Rs. ' + concAmount.toLocaleString() + '</td>' +
+                '</tr>';
+        });
+        tbody.innerHTML = rowsHtml;
+
+        // Footer
+        document.getElementById('partyReviewFoot').innerHTML =
+            '<tr style="background:var(--surface);">' +
+                '<td colspan="2" style="font-weight:800; padding:.7rem; color:var(--accent-light); font-size:.95rem;">TOTALS</td>' +
+                '<td style="text-align:center; font-weight:700; padding:.7rem;" id="totalTripsCell">' + totalTrips + '</td>' +
+                '<td></td><td></td>' +
+                '<td style="text-align:right; font-weight:800; padding:.7rem; color:var(--accent-light); font-size:1rem;" id="totalAmountCell">Rs. ' + totalAmount.toLocaleString() + '/-</td>' +
+            '</tr>';
+
+        // Badges
+        document.getElementById('analysisBadges').innerHTML =
+            '<div class="stat-badge">📅 <span class="stat-value">' + monthYear + '</span></div>' +
+            '<div class="stat-badge">🏢 <span class="stat-value">' + totalParties + '</span> Parties</div>' +
+            '<div class="stat-badge">🚛 <span class="stat-value">' + totalTrips + '</span> Trips</div>' +
+            '<div class="stat-badge">💰 <span class="stat-value" id="badgeTotalAmount">Rs. ' + totalAmount.toLocaleString() + '/-</span></div>';
+
+        // Show step 2
+        step2Panel.classList.add('active');
+        step2Panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+        // Attach live concession rate editing
+        tbody.querySelectorAll('.conc-input-inline').forEach(input => {
+            input.addEventListener('change', function() {
+                applyRateChange(this.dataset.party, parseFloat(this.value) || 0);
+            });
+        });
+    }
+
+    // ── Apply inline rate change ──
+    function applyRateChange(partyName, newRate) {
+        if (!currentAnalysis) return;
+        const partyRows = currentAnalysis.groups[partyName];
+        if (!partyRows) return;
+
+        // Update all rows for this party
+        partyRows.forEach(row => {
+            row.concession_rate = newRate;
+        });
+
+        // Save to device memory
+        try {
+            const companies = window.WeighDB.settings.getCompanies();
+            let existing = companies.find(c => c.name.toLowerCase() === partyName.toLowerCase());
+            const charges = window.WeighDB.settings.getCharges();
+
+            if (!existing) {
+                existing = window.WeighDB.settings.addCompany(partyName);
+            }
+
+            const concessions = (charges || []).map(ch => ({
+                standard_rate: ch.standard_rate,
+                concession_rate: (ch.standard_rate === partyRows[0].std_rate) ? newRate : ch.standard_rate
+            }));
+
+            window.WeighDB.settings.updateCompany(existing.id, partyName, concessions);
+        } catch(e) {
+            // Silently save best-effort
+            console.warn('Could not persist rate for ' + partyName, e);
+        }
+
+        // Recalculate display
+        const newAmount = partyRows.length * newRate;
+        const row = document.querySelector('tr[data-party="' + partyName + '"]');
+        if (row) {
+            row.querySelector('.final-amount-cell').textContent = 'Rs. ' + newAmount.toLocaleString();
+        }
+
+        // Recalculate grand total
+        let grandTotal = 0;
+        currentAnalysis.suppliers.forEach(s => {
+            grandTotal += currentAnalysis.groups[s].reduce((sum, r) => sum + r.concession_rate, 0);
+        });
+        const totalCell = document.getElementById('totalAmountCell');
+        if (totalCell) totalCell.textContent = 'Rs. ' + grandTotal.toLocaleString() + '/-';
+        const badge = document.getElementById('badgeTotalAmount');
+        if (badge) badge.textContent = 'Rs. ' + grandTotal.toLocaleString() + '/-';
+    }
+
+    // ── Back to Step 1 ──
+    backBtn.addEventListener('click', () => {
+        step2Panel.classList.remove('active');
+        currentAnalysis = null;
+        analyzeBtn.disabled = false;
+        step1Card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    // ── STEP 2: Generate ──
+    generateBtn.addEventListener('click', async () => {
+        if (!currentAnalysis) { toast('Please analyze a CSV file first', 'error'); return; }
+        overlay.classList.add('active');
+        generateBtn.disabled = true;
         progressBar.style.width = '0%';
 
         try {
-            await window.WeighEngine.processFile(selectedFile, (progress, total, txt) => {
+            await window.WeighEngine.generateFromAnalysis(currentAnalysis, (progress, total, txt) => {
                 const pct = Math.min(100, Math.round((progress / total) * 100));
                 progressBar.style.width = pct + '%';
                 if (txt) statusText.textContent = txt;
@@ -150,7 +340,7 @@ if ('serviceWorker' in navigator) {
             toast(e.message || 'Processing failed', 'error');
         } finally {
             overlay.classList.remove('active');
-            processBtn.disabled = false;
+            generateBtn.disabled = false;
         }
     });
 })();

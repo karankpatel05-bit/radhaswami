@@ -2,27 +2,29 @@
  * billing_engine.js
  * Pure client-side JavaScript processing engine for weighbridge billing logs.
  * Uses PapaParse for CSV decoding, html2pdf.js for rendering A4 Landscape PDFs, and JSZip for bundling.
+ *
+ * 2-Stage Workflow:
+ *   Stage 1: analyzeCSV(file) → parse CSV, detect parties, compute preliminary totals
+ *   Stage 2: generateFromAnalysis(analysis, onProgress) → render PDFs with confirmed rates, package ZIP
  */
 
 (function(window) {
     const BillingEngine = {
-        /**
-         * Process a CSV file offline, generate PDFs, bundle into ZIP, save to IndexedDB, and download.
-         * @param {File} file - The raw CSV File object uploaded by user.
-         * @param {Function} onProgress - Callback (current, total, statusText).
-         */
-        processFile: async function(file, onProgress) {
-            onProgress(0, 100, 'Reading file memory (ISO-8859-1 decoding)…');
 
-            // 1. Read file text using ISO-8859-1 / Latin-1 encoding to prevent UTF-8 errors
+        /**
+         * Stage 1: Analyze CSV file — parse, detect parties, compute preliminary rates.
+         * Does NOT generate PDFs yet. Returns analysis data for interactive review.
+         * @param {File} file - The raw CSV File object.
+         * @returns {Object} analysis - { rows, groups, suppliers, monthYear, firstValidDate }
+         */
+        analyzeCSV: async function(file) {
+            // 1. Read file text using ISO-8859-1 / Latin-1 encoding
             const csvText = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onload = e => resolve(e.target.result);
                 reader.onerror = e => reject(new Error('Failed to read file from storage'));
                 reader.readAsText(file, 'ISO-8859-1');
             });
-
-            onProgress(5, 100, 'Parsing CSV data structures…');
 
             // 2. Parse CSV with PapaParse
             const parseResult = Papa.parse(csvText, {
@@ -45,20 +47,19 @@
             const required = ['SUPPLIER', 'TOTAL CHRG', 'NET WEIGHT KG'];
             for (const col of required) {
                 if (!(col in firstRow)) {
-                    throw new Error(`Missing required column in CSV: ${col}`);
+                    throw new Error('Missing required column in CSV: ' + col);
                 }
             }
-
-            onProgress(10, 100, 'Applying standard rates and party concessions…');
 
             // 3. Load global settings from local storage
             const charges = window.WeighDB.settings.getCharges();
             const companies = window.WeighDB.settings.getCompanies();
 
-            function resolveStdRate(loggedRate) {
-                if (!charges || charges.length === 0) return loggedRate;
+            function resolveStdRate(netWeight) {
+                if (!charges || charges.length === 0) return 100;
+                // Use net weight to determine rate slab
                 for (const tier of charges) {
-                    if (loggedRate <= tier.max_logged_rate) {
+                    if (netWeight <= tier.max_logged_rate) {
                         return tier.standard_rate;
                     }
                 }
@@ -83,7 +84,7 @@
                 if (totalChrgStr === 'TOTAL CHRG') continue;
 
                 let netWt = parseFloat(r['NET WEIGHT KG']) || 0;
-                if (netWt <= 0) continue; // Skip empty or invalid rows
+                if (netWt <= 0) continue;
 
                 let supplier = String(r['SUPPLIER'] || '').trim();
                 // Blank, null, or purely numeric supplier names → CASH PARTY
@@ -92,7 +93,7 @@
                 }
 
                 let loggedRate = parseFloat(totalChrgStr) || 0;
-                let stdRate = resolveStdRate(loggedRate);
+                let stdRate = resolveStdRate(netWt);
                 let concRate = resolveConcRate(supplier, stdRate);
 
                 let material = String(r['MATERIAL'] || '-').trim();
@@ -122,8 +123,7 @@
             }
 
             const suppliers = Object.keys(groups).sort();
-            const totalParties = suppliers.length;
-            if (totalParties === 0) {
+            if (suppliers.length === 0) {
                 throw new Error('No valid supplier records found in CSV.');
             }
 
@@ -136,7 +136,7 @@
                     const monthIdx = parseInt(parts[1], 10) - 1;
                     const year = parts[2] ? (parts[2].length === 2 ? '20' + parts[2] : parts[2]) : new Date().getFullYear();
                     if (monthIdx >= 0 && monthIdx < 12) {
-                        monthYear = `${months[monthIdx]} ${year}`;
+                        monthYear = months[monthIdx] + ' ' + year;
                     }
                 }
             }
@@ -145,9 +145,25 @@
                 monthYear = now.toLocaleString('default', { month: 'long', year: 'numeric' });
             }
 
-            // 5. Generate PDFs using html2pdf and put into JSZip
+            return { groups, suppliers, monthYear, firstValidDate };
+        },
+
+        /**
+         * Stage 2: Generate PDFs from confirmed analysis data.
+         * Uses user-adjusted concession rates from the review panel.
+         * @param {Object} analysis - Result from analyzeCSV, possibly with modified concession rates.
+         * @param {Function} onProgress - Callback (current, total, statusText).
+         * @returns {Object} savedRecord - The IndexedDB archive record.
+         */
+        generateFromAnalysis: async function(analysis, onProgress) {
+            const { groups, suppliers, monthYear } = analysis;
+            const totalParties = suppliers.length;
+
+            onProgress(5, 100, 'Setting up PDF generation engine…');
+
             const zip = new JSZip();
             let totalOverallAmount = 0;
+            const summaryData = [];
 
             // Ensure rendering container exists in body
             let renderDiv = document.getElementById('pdf-render-container');
@@ -157,24 +173,29 @@
                 renderDiv.style.position = 'absolute';
                 renderDiv.style.left = '-9999px';
                 renderDiv.style.top = '0';
-                renderDiv.style.width = '1050px'; // Approx A4 landscape width in px at 96 dpi
+                renderDiv.style.width = '1050px';
                 document.body.appendChild(renderDiv);
             }
 
             for (let i = 0; i < totalParties; i++) {
                 const partyName = suppliers[i];
                 const partyRows = groups[partyName];
-                onProgress(15 + Math.floor((i / totalParties) * 75), 100, `Generating PDF ${i + 1}/${totalParties}: ${partyName}…`);
+                onProgress(10 + Math.floor((i / totalParties) * 70), 100, 'Generating PDF ' + (i + 1) + '/' + totalParties + ': ' + partyName + '…');
 
                 const { html, grandTotal } = this.buildInvoiceDOM(partyName, partyRows, monthYear);
                 totalOverallAmount += grandTotal;
 
+                summaryData.push({
+                    name: partyName,
+                    trips: partyRows.length,
+                    total: grandTotal
+                });
+
                 renderDiv.innerHTML = html;
 
-                // Configure html2pdf for A4 Landscape
                 const opt = {
-                    margin: [8, 10, 8, 10], // mm
-                    filename: `${partyName.replace(/[^a-z0-9 _-]/gi, '_')}.pdf`,
+                    margin: [8, 10, 8, 10],
+                    filename: partyName.replace(/[^a-z0-9 _-]/gi, '_') + '.pdf',
                     image: { type: 'jpeg', quality: 0.98 },
                     html2canvas: { scale: 2, useCORS: true, logging: false },
                     jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
@@ -182,20 +203,35 @@
 
                 const pdfBlob = await html2pdf().set(opt).from(renderDiv).output('blob');
                 const safeFileName = partyName.replace(/[^a-z0-9 _-]/gi, '_').trim() || 'Invoice';
-                zip.file(`${safeFileName}.pdf`, pdfBlob);
+                zip.file(safeFileName + '.pdf', pdfBlob);
             }
+
+            // Generate Monthly Billing Summary PDF
+            onProgress(82, 100, 'Generating Monthly Billing Summary…');
+            const summaryHtml = this.buildSummaryDOM(summaryData, monthYear, totalOverallAmount);
+            renderDiv.innerHTML = summaryHtml;
+
+            const summaryOpt = {
+                margin: [10, 12, 10, 12],
+                filename: 'SUMMARY_ALL_PARTIES_' + monthYear.replace(/\s+/g, '_').toUpperCase() + '.pdf',
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true, logging: false },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+
+            const summaryBlob = await html2pdf().set(summaryOpt).from(renderDiv).output('blob');
+            zip.file('SUMMARY_ALL_PARTIES_' + monthYear.replace(/\s+/g, '_').toUpperCase() + '.pdf', summaryBlob);
 
             renderDiv.innerHTML = '';
 
-            onProgress(92, 100, 'Packaging offline ZIP file…');
+            onProgress(90, 100, 'Packaging offline ZIP file…');
             const zipBlob = await zip.generateAsync({ type: 'blob' });
 
             const timeStamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-            const zipFileName = `WeighBill_${monthYear.replace(/\s+/g, '_')}_${timeStamp}.zip`;
+            const zipFileName = 'WeighBill_' + monthYear.replace(/\s+/g, '_') + '_' + timeStamp + '.zip';
 
             onProgress(96, 100, 'Saving archive to phone permanent memory…');
-            
-            // 6. Save to local IndexedDB
+
             const savedRecord = await window.WeighDB.archives.saveArchive({
                 filename: zipFileName,
                 totalParties: totalParties,
@@ -205,11 +241,17 @@
             });
 
             onProgress(100, 100, 'Done! Downloading ZIP…');
-
-            // 7. Trigger download
             this.downloadBlob(zipBlob, zipFileName);
-
             return savedRecord;
+        },
+
+        /**
+         * Legacy single-step processFile for backward compat.
+         */
+        processFile: async function(file, onProgress) {
+            onProgress(0, 100, 'Reading file memory (ISO-8859-1 decoding)…');
+            const analysis = await this.analyzeCSV(file);
+            return await this.generateFromAnalysis(analysis, onProgress);
         },
 
         downloadBlob: function(blob, filename) {
@@ -234,92 +276,129 @@
             }, 500);
         },
 
+        /**
+         * Build Monthly Billing Summary PDF DOM — matches official SUMMARY_ALL_PARTIES template.
+         * Clean white background, terracotta header, professional tabular summary.
+         */
+        buildSummaryDOM: function(summaryData, monthYear, grandTotal) {
+            let rowsHtml = '';
+            summaryData.forEach((party, idx) => {
+                rowsHtml += '<tr style="border-bottom:1px solid #e0e0e0;">' +
+                    '<td style="padding:10px 12px; text-align:center; color:#555; font-size:12px;">' + (idx + 1) + '</td>' +
+                    '<td style="padding:10px 12px; font-weight:500; font-size:12px;">' + party.name + '</td>' +
+                    '<td style="padding:10px 12px; text-align:center; font-size:12px;">' + party.trips + '</td>' +
+                    '<td style="padding:10px 12px; text-align:right; font-weight:600; font-size:12px;">Rs. ' + party.total.toLocaleString() + '/-</td>' +
+                    '</tr>';
+            });
+
+            return '<div style="font-family:\'Segoe UI\',Tahoma,Geneva,Verdana,sans-serif; background:#fff; color:#333; padding:20px; width:100%;">' +
+                '<div style="text-align:center; margin-bottom:20px;">' +
+                    '<div style="background:linear-gradient(135deg,#e65100,#ef6c00); color:#fff; padding:18px 20px 14px; border-radius:4px;">' +
+                        '<h1 style="margin:0; font-size:22px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; color:#fff;">RADHASWAMI COMPUTERISED WEIGHBRIDGE</h1>' +
+                        '<div style="font-size:11px; opacity:0.95; margin-top:4px; line-height:1.5;">8/A, Navdurga Estate, Opp. Forge & Blower, B/h. Water Tank, Naroda Road, Ahmedabad-380 025 | Ph: P.P. 22201695 | Mob: 9099601067</div>' +
+                    '</div>' +
+                '</div>' +
+                '<h2 style="text-align:center; font-size:16px; font-weight:700; color:#333; margin-bottom:3px;">MONTHLY BILLING SUMMARY — ' + monthYear.toUpperCase() + '</h2>' +
+                '<div style="width:80px; height:3px; background:linear-gradient(135deg,#e65100,#ef6c00); margin:0 auto 18px;"></div>' +
+                '<table style="width:100%; border-collapse:collapse; font-size:12px;">' +
+                    '<thead><tr style="background:#f5f5f5; border-bottom:2px solid #e65100;">' +
+                        '<th style="padding:10px 12px; text-align:center; font-weight:700; color:#e65100; font-size:11px; text-transform:uppercase;">#</th>' +
+                        '<th style="padding:10px 12px; text-align:left; font-weight:700; color:#e65100; font-size:11px; text-transform:uppercase;">Party / Supplier</th>' +
+                        '<th style="padding:10px 12px; text-align:center; font-weight:700; color:#e65100; font-size:11px; text-transform:uppercase;">Total Trips</th>' +
+                        '<th style="padding:10px 12px; text-align:right; font-weight:700; color:#e65100; font-size:11px; text-transform:uppercase;">Total Amount (Rs.)</th>' +
+                    '</tr></thead>' +
+                    '<tbody>' + rowsHtml + '</tbody>' +
+                    '<tfoot><tr style="border-top:2px solid #e65100; background:#fff3e0;">' +
+                        '<td colspan="2" style="padding:12px; font-weight:800; font-size:14px; color:#e65100;">GRAND TOTAL</td>' +
+                        '<td style="padding:12px; text-align:center; font-weight:800; font-size:13px;">' + summaryData.reduce((s,p) => s + p.trips, 0) + ' trips</td>' +
+                        '<td style="padding:12px; text-align:right; font-weight:800; font-size:14px; color:#e65100;">Rs. ' + grandTotal.toLocaleString() + '/-</td>' +
+                    '</tr></tfoot>' +
+                '</table>' +
+                '<div style="margin-top:25px; text-align:center; font-size:10px; color:#999; border-top:1px solid #eee; padding-top:10px;">Subject to Ahmedabad Jurisdiction</div>' +
+            '</div>';
+        },
+
+        /**
+         * Build individual party invoice DOM — Warm Terracotta/Amber professional template.
+         */
         buildInvoiceDOM: function(companyName, rows, monthYear) {
             let tableRowsHtml = '';
             let grandTotal = 0;
 
             rows.forEach((row, idx) => {
                 grandTotal += row.concession_rate;
-                tableRowsHtml += `
-                <tr>
-                    <td style="text-align:center;">${idx + 1}</td>
-                    <td style="text-align:center;">${row.rst}</td>
-                    <td><b>${row.vehicle_no}</b></td>
-                    <td style="text-align:center;">${row.material}</td>
-                    <td style="text-align:center;">${row.date_in}</td>
-                    <td style="text-align:center;">${row.time_in}</td>
-                    <td style="text-align:center;">${row.date_out}</td>
-                    <td style="text-align:center;">${row.time_out}</td>
-                    <td style="text-align:right;">${row.gross_wt.toLocaleString()}</td>
-                    <td style="text-align:right;">${row.tare_wt.toLocaleString()}</td>
-                    <td style="text-align:right;">${row.net_wt.toLocaleString()}</td>
-                    <td style="text-align:center;">Rs. ${row.logged_rate.toLocaleString()}</td>
-                    <td style="text-align:center;">Rs. ${row.std_rate.toLocaleString()}</td>
-                    <td style="text-align:center; color:#1b5e20; font-weight:700;">Rs. ${row.concession_rate.toLocaleString()}</td>
-                </tr>`;
+                tableRowsHtml +=
+                '<tr style="border-bottom:1px solid #e0e0e0;">' +
+                    '<td style="text-align:center; padding:6px 5px;">' + (idx + 1) + '</td>' +
+                    '<td style="text-align:center; padding:6px 5px;">' + row.rst + '</td>' +
+                    '<td style="padding:6px 5px;"><b>' + row.vehicle_no + '</b></td>' +
+                    '<td style="text-align:center; padding:6px 5px;">' + row.material + '</td>' +
+                    '<td style="text-align:center; padding:6px 5px;">' + row.date_in + '</td>' +
+                    '<td style="text-align:center; padding:6px 5px;">' + row.time_in + '</td>' +
+                    '<td style="text-align:center; padding:6px 5px;">' + row.date_out + '</td>' +
+                    '<td style="text-align:center; padding:6px 5px;">' + row.time_out + '</td>' +
+                    '<td style="text-align:right; padding:6px 5px;">' + row.gross_wt.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; padding:6px 5px;">' + row.tare_wt.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; padding:6px 5px;">' + row.net_wt.toLocaleString() + '</td>' +
+                    '<td style="text-align:center; padding:6px 5px;">Rs. ' + row.std_rate.toLocaleString() + '</td>' +
+                    '<td style="text-align:center; padding:6px 5px; color:#e65100; font-weight:700;">Rs. ' + row.concession_rate.toLocaleString() + '</td>' +
+                '</tr>';
             });
 
-            const html = `
-            <div style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:11px; color:#333; width:100%; background:#fff; padding:10px;">
-                <!-- Header banner -->
-                <div style="background:linear-gradient(135deg, #2e7d32, #1b5e20); color:#fff; text-align:center; padding:16px 20px 12px; margin-bottom:15px;">
-                    <h1 style="font-size:20px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; margin:0 0 4px 0; color:#fff;">Radhaswami Computerised Weighbridge</h1>
-                    <div style="font-size:10px; opacity:0.95; line-height:1.4;">
-                        8/A, Navdurga Estate, Opp. Forge & Blower, B/h. Water Tank, Naroda Road, Ahmedabad-380 025 | Ph: 22201695 | Mob: 9099601067
-                    </div>
-                </div>
-
-                <!-- Party info -->
-                <div style="margin:10px 0; padding-left:10px; border-left:4px solid #2e7d32;">
-                    <div style="font-size:15px; color:#2e7d32; font-weight:700;">Comprehensive Movement Log - ${monthYear}</div>
-                    <div style="font-size:12px; color:#555; font-weight:600; margin-top:2px;">Party / Supplier: <b>${companyName}</b></div>
-                </div>
-
-                <!-- Table -->
-                <table style="width:100%; border-collapse:collapse; margin-top:12px; font-size:10px;">
-                    <thead>
-                        <tr style="background:#37474f; color:#fff;">
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">S.No</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">RST</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Vehicle No</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Material</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Date In</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Time In</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Date Out</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Time Out</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Gross(kg)</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Tare(kg)</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Net(kg)</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Logged Rate</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Std Rate</th>
-                            <th style="padding:7px 5px; border:1px solid #263238; text-transform:uppercase;">Concession</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${tableRowsHtml}
-                    </tbody>
-                </table>
-
-                <!-- Summary box -->
-                <div style="margin-top:20px; display:flex; justify-content:flex-end;">
-                    <table style="width:250px; border-collapse:collapse; border:1px solid #ccc; font-size:12px;">
-                        <tr>
-                            <td style="padding:7px 15px; border:1px solid #ccc; font-weight:700; background:#f9f9f9;">Total Trips:</td>
-                            <td style="padding:7px 15px; border:1px solid #ccc; text-align:right; font-weight:700;">${rows.length}</td>
-                        </tr>
-                        <tr>
-                            <td style="padding:8px 15px; border:1px solid #ccc; font-weight:800; color:#2e7d32; background:#e8f5e9; font-size:13px;">Grand Total:</td>
-                            <td style="padding:8px 15px; border:1px solid #ccc; text-align:right; font-weight:800; color:#2e7d32; background:#e8f5e9; font-size:13px;">Rs. ${grandTotal.toLocaleString()}/-</td>
-                        </tr>
-                    </table>
-                </div>
-
-                <!-- Footer -->
-                <div style="margin-top:35px; display:flex; justify-content:space-between; font-size:10px; color:#777; padding-top:10px; border-top:1px solid #eee;">
-                    <span>Subject to Ahmedabad Jurisdiction</span>
-                    <span>Operator's Signature: _______________________</span>
-                </div>
-            </div>`;
+            const html =
+            '<div style="font-family:\'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; font-size:11px; color:#333; width:100%; background:#fff; padding:10px;">' +
+                '<!-- Header banner -->' +
+                '<div style="background:linear-gradient(135deg, #e65100, #ef6c00); color:#fff; text-align:center; padding:16px 20px 12px; margin-bottom:15px; border-radius:3px;">' +
+                    '<h1 style="font-size:20px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; margin:0 0 4px 0; color:#fff;">Radhaswami Computerised Weighbridge</h1>' +
+                    '<div style="font-size:10px; opacity:0.95; line-height:1.4;">' +
+                        '8/A, Navdurga Estate, Opp. Forge & Blower, B/h. Water Tank, Naroda Road, Ahmedabad-380 025 | Ph: 22201695 | Mob: 9099601067' +
+                    '</div>' +
+                '</div>' +
+                '<!-- Party info -->' +
+                '<div style="margin:10px 0; padding-left:10px; border-left:4px solid #e65100;">' +
+                    '<div style="font-size:15px; color:#e65100; font-weight:700;">Comprehensive Movement Log - ' + monthYear + '</div>' +
+                    '<div style="font-size:12px; color:#555; font-weight:600; margin-top:2px;">Party / Supplier: <b>' + companyName + '</b></div>' +
+                '</div>' +
+                '<!-- Table -->' +
+                '<table style="width:100%; border-collapse:collapse; margin-top:12px; font-size:10px;">' +
+                    '<thead>' +
+                        '<tr style="background:#37474f; color:#fff;">' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">S.No</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">RST</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Vehicle No</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Material</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Date In</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Time In</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Date Out</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Time Out</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Gross(kg)</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Tare(kg)</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Net(kg)</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Std Rate</th>' +
+                            '<th style="padding:7px 5px; border:1px solid #455a64; text-transform:uppercase;">Concession</th>' +
+                        '</tr>' +
+                    '</thead>' +
+                    '<tbody>' + tableRowsHtml + '</tbody>' +
+                '</table>' +
+                '<!-- Summary box -->' +
+                '<div style="margin-top:20px; display:flex; justify-content:flex-end;">' +
+                    '<table style="width:250px; border-collapse:collapse; border:1px solid #ccc; font-size:12px;">' +
+                        '<tr>' +
+                            '<td style="padding:7px 15px; border:1px solid #ccc; font-weight:700; background:#f9f9f9;">Total Trips:</td>' +
+                            '<td style="padding:7px 15px; border:1px solid #ccc; text-align:right; font-weight:700;">' + rows.length + '</td>' +
+                        '</tr>' +
+                        '<tr>' +
+                            '<td style="padding:8px 15px; border:1px solid #ccc; font-weight:800; color:#e65100; background:#fff3e0; font-size:13px;">Grand Total:</td>' +
+                            '<td style="padding:8px 15px; border:1px solid #ccc; text-align:right; font-weight:800; color:#e65100; background:#fff3e0; font-size:13px;">Rs. ' + grandTotal.toLocaleString() + '/-</td>' +
+                        '</tr>' +
+                    '</table>' +
+                '</div>' +
+                '<!-- Footer -->' +
+                '<div style="margin-top:35px; display:flex; justify-content:space-between; font-size:10px; color:#777; padding-top:10px; border-top:1px solid #eee;">' +
+                    '<span>Subject to Ahmedabad Jurisdiction</span>' +
+                    '<span>Operator\'s Signature: _______________________</span>' +
+                '</div>' +
+            '</div>';
 
             return { html, grandTotal };
         }
