@@ -39,8 +39,8 @@
 
 <div class="loading-overlay" id="loadingOverlay">
     <div class="spinner"></div>
-    <p id="loadingStatus" style="font-weight:600; font-size:1.05rem; color:#fff; text-align:center;">Initializing local phone engine…</p>
-    <div class="progress" style="width:260px; height:8px; background:rgba(255,255,255,0.15); border-radius:4px; overflow:hidden; margin-top:5px;">
+    <p id="loadingStatus" style="font-weight:600; font-size:1.05rem; color:var(--text-primary); text-align:center;">Initializing local phone engine…</p>
+    <div class="progress" style="width:260px; height:8px; background:rgba(0,0,0,0.1); border-radius:4px; overflow:hidden; margin-top:5px;">
         <div id="progressBar" class="progress-bar" role="progressbar" style="width:0%; background:#ef6c00; transition:width 0.3s ease;"></div>
     </div>
 </div>
@@ -89,9 +89,11 @@
                             <th style="width:40px;">#</th>
                             <th>Party / Supplier</th>
                             <th style="text-align:center;">Trips</th>
-                            <th style="text-align:right;">Std Amount (Rs.)</th>
-                            <th style="text-align:center; width:100px;">Concession Rate</th>
-                            <th style="text-align:right;">Final Amount (Rs.)</th>
+                            <th style="text-align:right;">Std Amount</th>
+                            <th style="text-align:center; width:95px; background:#e65100;">100 Slab Conc.</th>
+                            <th style="text-align:center; width:95px; background:#ef6c00;">150 Slab Conc.</th>
+                            <th style="text-align:center; width:95px; background:#f57c00;">250 Slab Conc.</th>
+                            <th style="text-align:right;">Final Amount</th>
                         </tr>
                     </thead>
                     <tbody id="partyReviewBody"></tbody>
@@ -145,7 +147,7 @@
     <div class="glass-card fade-up mt-4" style="padding:1.4rem; background:var(--surface);">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
-                <strong style="color:#fff; font-size:1rem;">Looking for your saved billing records?</strong>
+                <strong style="color:var(--text-primary); font-size:1rem;">Looking for your saved billing records?</strong>
                 <p style="color:var(--text-muted); font-size:0.82rem; margin:0;">Past generated batches and ZIP archives remain stored in your phone memory.</p>
             </div>
             <div class="d-flex gap-2 flex-wrap">
@@ -246,6 +248,8 @@ if ('serviceWorker' in navigator) {
 
         const tbody = document.getElementById('partyReviewBody');
         let rowsHtml = '';
+        const companies = (window.WeighDB && window.WeighDB.settings && window.WeighDB.settings.getCompanies()) || [];
+
         suppliers.forEach((name, idx) => {
             const partyRows = groups[name];
             const trips = partyRows.length;
@@ -253,17 +257,39 @@ if ('serviceWorker' in navigator) {
             const concAmount = partyRows.reduce((s, r) => s + r.concession_rate, 0);
             totalAmount += concAmount;
 
-            // Determine current concession rate for this party (use the first row's rate as representative)
-            const currentConcRate = partyRows.length > 0 ? partyRows[0].concession_rate : '';
+            // Resolve saved concessions for 100, 150, 250 slabs
+            const companyMatch = companies.find(c => c.name.toLowerCase() === name.toLowerCase());
+            let conc100 = 100, conc150 = 150, conc250 = 250;
+            if (companyMatch && companyMatch.concessions) {
+                const c100 = companyMatch.concessions.find(c => c.standard_rate === 100);
+                if (c100) conc100 = c100.concession_rate;
+                const c150 = companyMatch.concessions.find(c => c.standard_rate === 150);
+                if (c150) conc150 = c150.concession_rate;
+                const c250 = companyMatch.concessions.find(c => c.standard_rate === 250);
+                if (c250) conc250 = c250.concession_rate;
+            } else {
+                partyRows.forEach(r => {
+                    if (r.std_rate === 100) conc100 = r.concession_rate;
+                    if (r.std_rate === 150) conc150 = r.concession_rate;
+                    if (r.std_rate === 250) conc250 = r.concession_rate;
+                });
+            }
+
+            const has100 = partyRows.some(r => r.std_rate === 100);
+            const has150 = partyRows.some(r => r.std_rate === 150);
+            const has250 = partyRows.some(r => r.std_rate === 250);
+            const isCash = name.toUpperCase() === 'CASH PARTY';
 
             rowsHtml +=
                 '<tr data-party="' + name + '">' +
                     '<td style="text-align:center; font-size:.82rem; color:var(--text-muted);">' + (idx + 1) + '</td>' +
-                    '<td style="font-weight:600; color:#fff;">' + name + '</td>' +
-                    '<td style="text-align:center;">' + trips + '</td>' +
-                    '<td style="text-align:right;">Rs. ' + stdAmount.toLocaleString() + '</td>' +
-                    '<td style="text-align:center;"><input type="number" class="conc-input-inline" data-party="' + name + '" value="' + currentConcRate + '" step="any"></td>' +
-                    '<td style="text-align:right; font-weight:700; color:var(--accent-light);" class="final-amount-cell">Rs. ' + concAmount.toLocaleString() + '</td>' +
+                    '<td style="font-weight:700; color:var(--text-primary);">' + name + '</td>' +
+                    '<td style="text-align:center; font-weight:600;">' + trips + '</td>' +
+                    '<td style="text-align:right; color:var(--text-secondary);">Rs. ' + stdAmount.toLocaleString() + '</td>' +
+                    '<td style="text-align:center;"><input type="number" class="conc-input-inline" data-party="' + name + '" data-slab="100" value="' + conc100 + '" step="any" ' + (isCash ? 'disabled title="Cash Party charges standard rate"' : '') + ' style="' + (has100 && !isCash ? 'border-color:var(--accent);font-weight:800;' : '') + '"></td>' +
+                    '<td style="text-align:center;"><input type="number" class="conc-input-inline" data-party="' + name + '" data-slab="150" value="' + conc150 + '" step="any" ' + (isCash ? 'disabled title="Cash Party charges standard rate"' : '') + ' style="' + (has150 && !isCash ? 'border-color:var(--accent);font-weight:800;' : '') + '"></td>' +
+                    '<td style="text-align:center;"><input type="number" class="conc-input-inline" data-party="' + name + '" data-slab="250" value="' + conc250 + '" step="any" ' + (isCash ? 'disabled title="Cash Party charges standard rate"' : '') + ' style="' + (has250 && !isCash ? 'border-color:var(--accent);font-weight:800;' : '') + '"></td>' +
+                    '<td style="text-align:right; font-weight:800; color:var(--accent);" class="final-amount-cell">Rs. ' + concAmount.toLocaleString() + '</td>' +
                 '</tr>';
         });
         tbody.innerHTML = rowsHtml;
@@ -271,10 +297,10 @@ if ('serviceWorker' in navigator) {
         // Footer
         document.getElementById('partyReviewFoot').innerHTML =
             '<tr style="background:var(--surface);">' +
-                '<td colspan="2" style="font-weight:800; padding:.7rem; color:var(--accent-light); font-size:.95rem;">TOTALS</td>' +
-                '<td style="text-align:center; font-weight:700; padding:.7rem;" id="totalTripsCell">' + totalTrips + '</td>' +
-                '<td></td><td></td>' +
-                '<td style="text-align:right; font-weight:800; padding:.7rem; color:var(--accent-light); font-size:1rem;" id="totalAmountCell">Rs. ' + totalAmount.toLocaleString() + '/-</td>' +
+                '<td colspan="2" style="font-weight:800; padding:.7rem; color:var(--accent); font-size:.95rem;">TOTALS</td>' +
+                '<td style="text-align:center; font-weight:800; padding:.7rem;">' + totalTrips + '</td>' +
+                '<td></td><td></td><td></td><td></td>' +
+                '<td style="text-align:right; font-weight:800; padding:.7rem; color:var(--accent); font-size:1rem;" id="totalAmountCell">Rs. ' + totalAmount.toLocaleString() + '/-</td>' +
             '</tr>';
 
         // Badges
@@ -288,48 +314,56 @@ if ('serviceWorker' in navigator) {
         step2Panel.classList.add('active');
         step2Panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-        // Attach live concession rate editing
+        // Attach live concession rate editing for slabs 100, 150, 250
         tbody.querySelectorAll('.conc-input-inline').forEach(input => {
             input.addEventListener('change', function() {
-                applyRateChange(this.dataset.party, parseFloat(this.value) || 0);
+                const party = this.dataset.party;
+                const slab = parseFloat(this.dataset.slab);
+                const val = parseFloat(this.value) || slab;
+                applySlabRateChange(party, slab, val);
             });
         });
     }
 
-    // ── Apply inline rate change ──
-    function applyRateChange(partyName, newRate) {
+    // ── Apply inline slab rate change ──
+    function applySlabRateChange(partyName, changedSlab, newRate) {
         if (!currentAnalysis) return;
         const partyRows = currentAnalysis.groups[partyName];
         if (!partyRows) return;
 
-        // Update all rows for this party
+        // Update all rows for this party in this standard rate slab
         partyRows.forEach(row => {
-            row.concession_rate = newRate;
+            if (row.std_rate === changedSlab) {
+                row.concession_rate = newRate;
+            }
         });
 
-        // Save to device memory
+        // Save all three slab concessions to device memory
         try {
+            const rowEl = document.querySelector('tr[data-party="' + partyName + '"]');
+            const val100 = parseFloat(rowEl.querySelector('input[data-slab="100"]').value) || 100;
+            const val150 = parseFloat(rowEl.querySelector('input[data-slab="150"]').value) || 150;
+            const val250 = parseFloat(rowEl.querySelector('input[data-slab="250"]').value) || 250;
+
             const companies = window.WeighDB.settings.getCompanies();
             let existing = companies.find(c => c.name.toLowerCase() === partyName.toLowerCase());
-            const charges = window.WeighDB.settings.getCharges();
-
             if (!existing) {
                 existing = window.WeighDB.settings.addCompany(partyName);
             }
 
-            const concessions = (charges || []).map(ch => ({
-                standard_rate: ch.standard_rate,
-                concession_rate: (ch.standard_rate === partyRows[0].std_rate) ? newRate : ch.standard_rate
-            }));
+            const concessions = [
+                { standard_rate: 100, concession_rate: val100 },
+                { standard_rate: 150, concession_rate: val150 },
+                { standard_rate: 250, concession_rate: val250 }
+            ];
 
             window.WeighDB.settings.updateCompany(existing.id, partyName, concessions);
         } catch(e) {
-            // Silently save best-effort
-            console.warn('Could not persist rate for ' + partyName, e);
+            console.warn('Could not persist slab rate for ' + partyName, e);
         }
 
-        // Recalculate display
-        const newAmount = partyRows.length * newRate;
+        // Recalculate party total amount
+        const newAmount = partyRows.reduce((sum, r) => sum + r.concession_rate, 0);
         const row = document.querySelector('tr[data-party="' + partyName + '"]');
         if (row) {
             row.querySelector('.final-amount-cell').textContent = 'Rs. ' + newAmount.toLocaleString();
@@ -404,10 +438,10 @@ if ('serviceWorker' in navigator) {
             html += 
                 '<tr data-party="' + party.name + '">' +
                     '<td style="text-align:center; color:var(--text-muted); font-size:.82rem;">' + count + '</td>' +
-                    '<td style="font-weight:600; color:#fff;">' + party.name + '</td>' +
+                    '<td style="font-weight:700; color:var(--text-primary);">' + party.name + '</td>' +
                     '<td style="text-align:right;">Rs. ' + party.total.toLocaleString() + '</td>' +
                     '<td style="text-align:right; color:var(--text-muted);">' + (prevArrears > 0 ? 'Rs. ' + prevArrears.toLocaleString() : '-') + '</td>' +
-                    '<td style="text-align:right; font-weight:700; color:var(--accent-light);">Rs. ' + totalDue.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; font-weight:700; color:var(--accent);">Rs. ' + totalDue.toLocaleString() + '</td>' +
                     '<td style="text-align:center;">' +
                         '<div class="d-flex align-items-center justify-content-center gap-1">' +
                             '<input type="number" class="conc-input-inline payment-input" data-party="' + party.name + '" data-due="' + totalDue + '" placeholder="0" step="any" style="width:90px; text-align:right;">' +

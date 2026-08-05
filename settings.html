@@ -187,7 +187,7 @@ if ('serviceWorker' in navigator) {
         }
         summary.innerHTML = allCompanies.map(co=>{
             const concText = (co.concessions && co.concessions.length)
-                ? co.concessions.map(c=>`<b style="color:#fff;">Rs. ${c.standard_rate}</b> → <b style="color:var(--success);">Rs. ${c.concession_rate}</b>`).join('  •  ')
+                ? co.concessions.map(c=>`<b style="color:var(--text-primary);">Rs. ${c.standard_rate}</b> → <b style="color:var(--success);">Rs. ${c.concession_rate}</b>`).join('  •  ')
                 : '<em style="color:var(--text-muted)">No concessions (pays standard rate)</em>';
             return `<div style="padding:.6rem 0;border-bottom:1px solid var(--border);font-size:.88rem; display:flex; justify-content:space-between; align-items:center;">
                 <strong style="color:var(--accent-light); font-size:0.95rem;">${co.name}</strong>

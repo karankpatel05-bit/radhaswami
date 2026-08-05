@@ -57,14 +57,14 @@
         <div class="col-6 col-md-3">
             <div class="stat-card">
                 <div class="stat-title">Pending Arrears</div>
-                <div class="stat-num text-danger" id="statPending" style="color: #ff7043 !important;">Rs. 0</div>
+                <div class="stat-num" id="statPending" style="color: #c62828 !important;">Rs. 0</div>
                 <div class="stat-desc" id="statPartiesCount">0 parties with dues</div>
             </div>
         </div>
         <div class="col-6 col-md-3">
             <div class="stat-card">
                 <div class="stat-title">Collection Rate</div>
-                <div class="stat-num text-info" id="statRate" style="color: #ffb74d !important;">0%</div>
+                <div class="stat-num" id="statRate" style="color: #e65100 !important;">0%</div>
                 <div class="stat-desc">Overall recovery</div>
             </div>
         </div>
@@ -75,11 +75,11 @@
         <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
             <div>
                 <h2 class="m-0">🚨 Parties with Outstanding Arrears</h2>
-                <span class="text-muted" style="font-size: 0.82rem;">Sorted by highest dues. Enter payment to auto-clear oldest pending month first.</span>
+                <span class="text-muted" style="font-size: 0.84rem;">Sorted by highest dues. Enter payment to auto-clear oldest pending month first.</span>
             </div>
             <div class="input-group" style="max-width: 260px;">
-                <span class="input-group-text bg-dark text-light border-secondary">🔍</span>
-                <input type="text" class="form-control form-control-sm bg-dark text-light border-secondary" id="searchPartyInput" placeholder="Search party name...">
+                <span class="input-group-text bg-light border-secondary-subtle">🔍</span>
+                <input type="text" class="form-control form-control-sm bg-light border-secondary-subtle" id="searchPartyInput" placeholder="Search party name...">
             </div>
         </div>
 
@@ -91,7 +91,7 @@
                         <th>Party / Supplier</th>
                         <th style="text-align:right;">Total Billed</th>
                         <th style="text-align:right;">Paid</th>
-                        <th style="text-align:right; color:#ff7043;">Pending Due</th>
+                        <th style="text-align:right;">Pending Due</th>
                         <th style="text-align:center; width: 170px;">Quick Record Payment</th>
                     </tr>
                 </thead>
@@ -107,9 +107,9 @@
         <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
             <div>
                 <h2 class="m-0">📅 Monthly Billing & Payment Logs</h2>
-                <span class="text-muted" style="font-size: 0.82rem;">Review payment completion status month-by-month.</span>
+                <span class="text-muted" style="font-size: 0.84rem;">Review payment completion status month-by-month.</span>
             </div>
-            <select class="form-select form-select-sm bg-dark text-light border-secondary w-auto" id="monthSelector">
+            <select class="form-select form-select-sm border-secondary-subtle w-auto" id="monthSelector">
                 <option value="">No Billing Months Available</option>
             </select>
         </div>
@@ -136,16 +136,16 @@
     <!-- Party History Modal -->
     <div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
-            <div class="modal-content text-light border-0" style="background: var(--surface); border: 1px solid var(--accent) !important;">
-                <div class="modal-header border-secondary">
+            <div class="modal-content border-0">
+                <div class="modal-header">
                     <h5 class="modal-title" id="historyModalTitle">Party Ledger History</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="mb-3 d-flex justify-content-between text-muted" style="font-size: 0.9rem;">
-                        <span id="modalTotalBilled">Total Billed: Rs. 0</span>
+                    <div class="mb-3 d-flex justify-content-between text-muted" style="font-size: 0.92rem; font-weight: 600;">
+                        <span id="modalTotalBilled" class="text-dark">Total Billed: Rs. 0</span>
                         <span id="modalTotalPaid" class="text-success">Paid: Rs. 0</span>
-                        <span id="modalTotalPending" style="color: #ff7043;">Arrears Due: Rs. 0</span>
+                        <span id="modalTotalPending" style="color: #c62828;">Arrears Due: Rs. 0</span>
                     </div>
                     <table class="party-review-table mb-0">
                         <thead>
@@ -159,18 +159,18 @@
                         <tbody id="historyModalBody"></tbody>
                     </table>
                 </div>
-                <div class="modal-footer border-secondary">
-                    <button type="button" class="btn btn-outline-light btn-sm" data-bs-dismiss="modal">Close</button>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Footer Action -->
-    <div class="glass-card fade-up" style="padding:1.2rem; background:rgba(255,255,255,0.03);">
+    <div class="glass-card fade-up" style="padding:1.2rem; background:var(--surface);">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
-                <span class="text-muted" style="font-size: 0.85rem;">💡 Need to process a new month's weighbridge log?</span>
+                <span class="text-muted" style="font-size: 0.88rem; font-weight: 500;">💡 Need to process a new month's weighbridge log?</span>
             </div>
             <a href="./index.html" class="btn-outline" style="text-decoration: none; font-size: 0.88rem;">📤 Open CSV Upload</a>
         </div>
@@ -245,10 +245,10 @@ if ('serviceWorker' in navigator) {
             html += 
                 '<tr data-party="' + p.name + '">' +
                     '<td style="text-align:center; color:var(--text-muted); font-size:.85rem;">' + (idx + 1) + '</td>' +
-                    '<td style="font-weight:600;"><a href="#" class="party-link" data-party="' + p.name + '" style="color:var(--accent-light); text-decoration:underline;">' + p.name + '</a></td>' +
-                    '<td style="text-align:right;">Rs. ' + p.totalBilled.toLocaleString() + '</td>' +
-                    '<td style="text-align:right; color:#81c784;">Rs. ' + p.totalPaid.toLocaleString() + '</td>' +
-                    '<td style="text-align:right; font-weight:800; color:#ff7043;">Rs. ' + p.totalPending.toLocaleString() + '</td>' +
+                    '<td style="font-weight:700;"><a href="#" class="party-link" data-party="' + p.name + '" style="color:var(--accent); text-decoration:underline;">' + p.name + '</a></td>' +
+                    '<td style="text-align:right; font-weight:600;">Rs. ' + p.totalBilled.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#2e7d32; font-weight:600;">Rs. ' + p.totalPaid.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; font-weight:800; color:#c62828;">Rs. ' + p.totalPending.toLocaleString() + '</td>' +
                     '<td style="text-align:center;">' +
                         '<div class="d-flex align-items-center justify-content-center gap-1">' +
                             '<input type="number" class="conc-input-inline pay-amt-input" placeholder="Amount" step="any" style="width:85px; text-align:right; font-size:0.85rem;">' +
@@ -273,7 +273,6 @@ if ('serviceWorker' in navigator) {
                     return;
                 }
 
-                // Get party's pending months and allocate payment FIFO (oldest first)
                 const ledger = window.WeighDB.payments.getPartyLedger(partyName);
                 let remainingPay = payAmt;
                 let appliedCount = 0;
@@ -289,7 +288,6 @@ if ('serviceWorker' in navigator) {
                     }
                 }
 
-                // If they paid more than pending arrears, record remainder against the most recent month
                 if (remainingPay > 0 && ledger.length > 0) {
                     const latestMonth = ledger[ledger.length - 1].monthYear;
                     window.WeighDB.payments.recordPayment(latestMonth, partyName, remainingPay);
@@ -328,10 +326,10 @@ if ('serviceWorker' in navigator) {
             html += 
                 '<tr>' +
                     '<td style="text-align:center; color:var(--text-muted);">' + (idx + 1) + '</td>' +
-                    '<td style="font-weight:600;">' + item.name + '</td>' +
-                    '<td style="text-align:right;">Rs. ' + item.billed.toLocaleString() + '</td>' +
-                    '<td style="text-align:right; color:#81c784;">Rs. ' + item.totalPaid.toLocaleString() + '</td>' +
-                    '<td style="text-align:right; color:#ff7043; font-weight:700;">Rs. ' + item.pending.toLocaleString() + '</td>' +
+                    '<td style="font-weight:700;">' + item.name + '</td>' +
+                    '<td style="text-align:right; font-weight:600;">Rs. ' + item.billed.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#2e7d32; font-weight:600;">Rs. ' + item.totalPaid.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#c62828; font-weight:800;">Rs. ' + item.pending.toLocaleString() + '</td>' +
                     '<td style="text-align:center;">' + statusBadge + '</td>' +
                 '</tr>';
         });
@@ -352,9 +350,9 @@ if ('serviceWorker' in navigator) {
             html += 
                 '<tr>' +
                     '<td><strong>' + h.monthYear + '</strong></td>' +
-                    '<td style="text-align:right;">Rs. ' + h.billed.toLocaleString() + '</td>' +
-                    '<td style="text-align:right; color:#81c784;">Rs. ' + h.totalPaid.toLocaleString() + '</td>' +
-                    '<td style="text-align:right; font-weight:700; color:' + (h.pending > 0 ? '#ff7043' : '#81c784') + ';">Rs. ' + h.pending.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; font-weight:600;">Rs. ' + h.billed.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; color:#2e7d32; font-weight:600;">Rs. ' + h.totalPaid.toLocaleString() + '</td>' +
+                    '<td style="text-align:right; font-weight:800; color:' + (h.pending > 0 ? '#c62828' : '#2e7d32') + ';">Rs. ' + h.pending.toLocaleString() + '</td>' +
                 '</tr>';
         });
 
