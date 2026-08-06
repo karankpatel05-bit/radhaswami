@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weighbridge-offline-v11';
+const CACHE_NAME = 'weighbridge-offline-v12';
 const STATIC_ASSETS = [
     './',
     './index.html',
@@ -6,17 +6,17 @@ const STATIC_ASSETS = [
     './settings.html',
     './dashboard.html',
     './static/css/style.css',
+    './static/css/bootstrap.min.css',
     './static/js/storage.js',
     './static/js/billing_engine.js',
+    './static/js/bootstrap.bundle.min.js',
+    './static/js/papaparse.min.js',
+    './static/js/jspdf.umd.min.js',
+    './static/js/jspdf.plugin.autotable.min.js',
+    './static/js/jszip.min.js',
     './manifest.json',
     './static/icon-192.png',
-    './static/icon-512.png',
-    'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css',
-    'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js',
-    'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap',
-    'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js',
-    'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js',
-    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+    './static/icon-512.png'
 ];
 
 // Install — pre-cache all static assets and CDN libraries for full offline PWA phone functionality
