@@ -1,9 +1,14 @@
 /**
  * billing_engine.js — jsPDF + autoTable based PDF generation.
  * No html2canvas dependency. Works reliably in Android WebView.
- */
 (function(window) {
-    const { jsPDF } = window.jspdf;
+    function getJsPDF() {
+        var jsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+        if (!jsPDF) {
+            throw new Error("PDF Engine (jsPDF) is not loaded or ready. Please ensure network connectivity for CDN libraries.");
+        }
+        return jsPDF;
+    }
 
     const BRAND = {
         name: 'RADHASWAMI COMPUTERISED WEIGHBRIDGE',
@@ -232,6 +237,7 @@
 
         /** Build individual party invoice PDF using jsPDF + autoTable */
         buildInvoicePDF: function(companyName, rows, monthYear) {
+            var jsPDF = getJsPDF();
             var doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
             drawHeader(doc, 'Comprehensive Movement Log — ' + monthYear, 'Party / Supplier: ' + companyName);
 
@@ -305,6 +311,7 @@
 
         /** Build Monthly Billing Summary PDF */
         buildSummaryPDF: function(summaryData, monthYear, grandTotal) {
+            var jsPDF = getJsPDF();
             var doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
             drawHeader(doc, 'MONTHLY BILLING SUMMARY — ' + monthYear.toUpperCase(), null);
 
@@ -341,6 +348,7 @@
 
         /** Build Arrears Statement PDF */
         buildArrearsPDF: function(partyName, currentMonth, previousArrears, currentMonthBilled) {
+            var jsPDF = getJsPDF();
             var doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
             drawHeader(doc, 'ARREARS STATEMENT', 'Party: ' + partyName + ' | Current Period: ' + currentMonth);
 

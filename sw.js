@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weighbridge-offline-v8';
+const CACHE_NAME = 'weighbridge-offline-v9';
 const STATIC_ASSETS = [
     './',
     './index.html',
