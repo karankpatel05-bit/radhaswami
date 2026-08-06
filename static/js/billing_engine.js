@@ -1,6 +1,7 @@
 /**
  * billing_engine.js — jsPDF + autoTable based PDF generation.
  * No html2canvas dependency. Works reliably in Android WebView.
+ */
 (function(window) {
     function getJsPDF() {
         var jsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
