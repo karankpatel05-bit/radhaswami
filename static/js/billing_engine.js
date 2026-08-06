@@ -264,22 +264,20 @@
                 headStyles: { fillColor: BRAND.dark, textColor: BRAND.white, fontSize: 7, fontStyle: 'bold', halign: 'center', cellPadding: 2 },
                 bodyStyles: { fontSize: 7, cellPadding: 1.5, textColor: BRAND.black },
                 columnStyles: {
-                    0: { halign: 'center', cellWidth: 10 },
-                    1: { halign: 'center', cellWidth: 12 },
-                    2: { cellWidth: 24 },
-                    3: { halign: 'center', cellWidth: 20 },
-                    4: { halign: 'center', cellWidth: 20 },
-                    5: { halign: 'center', cellWidth: 16 },
-                    6: { halign: 'center', cellWidth: 20 },
-                    7: { halign: 'center', cellWidth: 16 },
-                    8: { halign: 'right', cellWidth: 20 },
-                    9: { halign: 'right', cellWidth: 20 },
-                    10: { halign: 'right', cellWidth: 20 },
-                    11: { halign: 'center', cellWidth: 18 },
-                    12: { halign: 'center', cellWidth: 20, textColor: BRAND.accent, fontStyle: 'bold' }
+                    0: { halign: 'center' },
+                    1: { halign: 'center' },
+                    4: { halign: 'center' },
+                    5: { halign: 'center' },
+                    6: { halign: 'center' },
+                    7: { halign: 'center' },
+                    8: { halign: 'right' },
+                    9: { halign: 'right' },
+                    10: { halign: 'right' },
+                    11: { halign: 'center' },
+                    12: { halign: 'center', textColor: BRAND.accent, fontStyle: 'bold' }
                 },
                 alternateRowStyles: { fillColor: [250, 250, 250] },
-                margin: { left: 10, right: 10 },
+                margin: { left: 8, right: 8 },
                 didDrawPage: function() { drawFooter(doc); }
             });
 
