@@ -85,9 +85,9 @@
             var charges = window.WeighDB.settings.getCharges();
             var companies = window.WeighDB.settings.getCompanies();
 
-            function resolveStdRate(netWeight) {
+            function resolveStdRate(loggedRate) {
                 if (!charges || charges.length === 0) return 100;
-                for (var ti = 0; ti < charges.length; ti++) { if (netWeight <= charges[ti].max_logged_rate) return charges[ti].standard_rate; }
+                for (var ti = 0; ti < charges.length; ti++) { if (loggedRate <= charges[ti].max_logged_rate) return charges[ti].standard_rate; }
                 return charges[charges.length - 1].standard_rate;
             }
             function resolveConcRate(companyName, stdRate) {
@@ -109,7 +109,7 @@
                 var supplier = String(r['SUPPLIER'] || '').trim();
                 if (!supplier || ['nan','none','null'].indexOf(supplier.toLowerCase()) >= 0 || /^\d+$/.test(supplier)) supplier = 'CASH PARTY';
                 var loggedRate = parseFloat(totalChrgStr) || 0;
-                var stdRate = resolveStdRate(netWt);
+                var stdRate = resolveStdRate(loggedRate);
                 var concRate = resolveConcRate(supplier, stdRate);
                 var material = String(r['MATERIAL'] || '-').trim();
                 if (!material || ['nan','none','null'].indexOf(material.toLowerCase()) >= 0) material = '-';
