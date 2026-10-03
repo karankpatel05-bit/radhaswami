@@ -1,6 +1,7 @@
 """Weighbridge Billing Application — Flask Backend."""
 
 import io
+import re
 import zipfile
 from datetime import datetime
 
@@ -492,9 +493,84 @@ def process_csv():
                 df[wt_col], errors='coerce'
             ).fillna(0)
 
+    def resolve_dates_and_times(record):
+        norm_map = {}
+        for k, v in record.items():
+            if pd.isna(v):
+                val = ''
+            else:
+                val = str(v).strip()
+                if val.lower() in ('nan', 'none', 'null', 'nat'):
+                    val = ''
+            norm_key = re.sub(r'[^A-Z0-9]', '', str(k).upper())
+            norm_map[norm_key] = val
+
+        def find_val(keys):
+            for key in keys:
+                if norm_map.get(key):
+                    return norm_map[key]
+            return ''
+
+        has_date2 = bool(norm_map.get('DATE2'))
+        has_time2 = bool(norm_map.get('TIME2'))
+
+        date_in_keys = (
+            ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE1', 'DATE', 'DATE0']
+            if has_date2
+            else ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE', 'DATE0']
+        )
+        date_in = find_val(date_in_keys)
+
+        date_out_keys = (
+            ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE2', 'DATE1']
+            if has_date2
+            else ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE1', 'DATE2', 'DATE3']
+        )
+        date_out = find_val(date_out_keys)
+
+        time_in_keys = (
+            ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME1', 'TIME', 'TIME0']
+            if has_time2
+            else ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME', 'TIME0']
+        )
+        time_in = find_val(time_in_keys)
+
+        time_out_keys = (
+            ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME2', 'TIME1']
+            if has_time2
+            else ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME1', 'TIME2', 'TIME3']
+        )
+        time_out = find_val(time_out_keys)
+
+        # Fallback: search for keys containing OUT/EXIT/DEP/DISP and DATE/TIME
+        if not date_out:
+            for nk, val in norm_map.items():
+                if val and any(x in nk for x in ('OUT', 'EXIT', 'DEP', 'DISP')) and any(x in nk for x in ('DATE', 'DT')):
+                    date_out = val
+                    break
+
+        if not time_out:
+            for nk, val in norm_map.items():
+                if val and any(x in nk for x in ('OUT', 'EXIT', 'DEP', 'DISP')) and any(x in nk for x in ('TIME', 'TM')):
+                    time_out = val
+                    break
+
+        if not date_in:
+            for nk, val in norm_map.items():
+                if val and any(x in nk for x in ('IN', 'ENTRY', 'ARR')) and any(x in nk for x in ('DATE', 'DT')):
+                    date_in = val
+                    break
+
+        if not time_in:
+            for nk, val in norm_map.items():
+                if val and any(x in nk for x in ('IN', 'ENTRY', 'ARR')) and any(x in nk for x in ('TIME', 'TM')):
+                    time_in = val
+                    break
+
+        return date_in, time_in, date_out, time_out
+
     # Optional columns with defaults
-    for col in ['DATE', 'TIME', 'DATE.1', 'TIME.1', 'RST',
-                'VEHICLE NO', 'MATERIAL',
+    for col in ['RST', 'VEHICLE NO', 'MATERIAL',
                 'GROSS WEIGHT KG', 'TARE WEIGHT KG']:
         if col not in df.columns:
             df[col] = ''
@@ -504,10 +580,15 @@ def process_csv():
 
     # Derive month/year from first valid date
     month_year = datetime.now().strftime('%B %Y')
-    if 'DATE' in df.columns:
-        first_date = df['DATE'].dropna().iloc[0] if len(
-            df['DATE'].dropna()
-        ) > 0 else ''
+    first_date = ''
+    for _, record in df.iterrows():
+        d_in, _, d_out, _ = resolve_dates_and_times(record)
+        if d_in:
+            first_date = d_in
+            break
+        elif d_out and not first_date:
+            first_date = d_out
+    if first_date:
         try:
             parsed = pd.to_datetime(str(first_date), dayfirst=True)
             month_year = parsed.strftime('%B %Y')
@@ -536,14 +617,16 @@ def process_csv():
                 if material in ('', 'nan', 'None', 'NaN'):
                     material = '-'
 
+                d_in, t_in, d_out, t_out = resolve_dates_and_times(record)
+
                 rows.append({
                     'rst': str(record.get('RST', '')),
                     'vehicle_no': str(record.get('VEHICLE NO', '')),
                     'material': material,
-                    'date_in': str(record.get('DATE', '')),
-                    'time_in': str(record.get('TIME', '')),
-                    'date_out': str(record.get('DATE.1', '')),
-                    'time_out': str(record.get('TIME.1', '')),
+                    'date_in': d_in,
+                    'time_in': t_in,
+                    'date_out': d_out,
+                    'time_out': t_out,
                     'gross_wt': float(record.get(
                         'GROSS WEIGHT KG', 0) or 0),
                     'tare_wt': float(record.get(

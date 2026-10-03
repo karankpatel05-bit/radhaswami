@@ -98,6 +98,85 @@
                 return conc ? conc.concession_rate : stdRate;
             }
 
+            function resolveDatesAndTimes(row) {
+                var normMap = {};
+                for (var k in row) {
+                    if (!Object.prototype.hasOwnProperty.call(row, k)) continue;
+                    var val = String(row[k] === null || row[k] === undefined ? '' : row[k]).trim();
+                    if (val.toLowerCase() === 'nan' || val.toLowerCase() === 'none' || val.toLowerCase() === 'null') val = '';
+                    var normKey = k.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                    normMap[normKey] = val;
+                }
+
+                function findVal(keys) {
+                    for (var i = 0; i < keys.length; i++) {
+                        if (normMap[keys[i]] !== undefined && normMap[keys[i]] !== '') {
+                            return normMap[keys[i]];
+                        }
+                    }
+                    return '';
+                }
+
+                var hasDate2 = !!normMap['DATE2'];
+                var hasTime2 = !!normMap['TIME2'];
+
+                var dateInKeys = hasDate2
+                    ? ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE1', 'DATE', 'DATE0']
+                    : ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE', 'DATE0'];
+                var dateIn = findVal(dateInKeys);
+
+                var dateOutKeys = hasDate2
+                    ? ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE2', 'DATE1']
+                    : ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE1', 'DATE2', 'DATE3'];
+                var dateOut = findVal(dateOutKeys);
+
+                var timeInKeys = hasTime2
+                    ? ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME1', 'TIME', 'TIME0']
+                    : ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME', 'TIME0'];
+                var timeIn = findVal(timeInKeys);
+
+                var timeOutKeys = hasTime2
+                    ? ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME2', 'TIME1']
+                    : ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME1', 'TIME2', 'TIME3'];
+                var timeOut = findVal(timeOutKeys);
+
+                // Fallback: search for keys containing OUT/EXIT/DEP/DISP and DATE/TIME
+                if (!dateOut) {
+                    for (var nk in normMap) {
+                        if (normMap[nk] && (nk.indexOf('OUT') >= 0 || nk.indexOf('EXIT') >= 0 || nk.indexOf('DEP') >= 0 || nk.indexOf('DISP') >= 0) && (nk.indexOf('DATE') >= 0 || nk.indexOf('DT') >= 0)) {
+                            dateOut = normMap[nk];
+                            break;
+                        }
+                    }
+                }
+                if (!timeOut) {
+                    for (var nk in normMap) {
+                        if (normMap[nk] && (nk.indexOf('OUT') >= 0 || nk.indexOf('EXIT') >= 0 || nk.indexOf('DEP') >= 0 || nk.indexOf('DISP') >= 0) && (nk.indexOf('TIME') >= 0 || nk.indexOf('TM') >= 0)) {
+                            timeOut = normMap[nk];
+                            break;
+                        }
+                    }
+                }
+                if (!dateIn) {
+                    for (var nk in normMap) {
+                        if (normMap[nk] && (nk.indexOf('IN') >= 0 || nk.indexOf('ENTRY') >= 0 || nk.indexOf('ARR') >= 0) && (nk.indexOf('DATE') >= 0 || nk.indexOf('DT') >= 0)) {
+                            dateIn = normMap[nk];
+                            break;
+                        }
+                    }
+                }
+                if (!timeIn) {
+                    for (var nk in normMap) {
+                        if (normMap[nk] && (nk.indexOf('IN') >= 0 || nk.indexOf('ENTRY') >= 0 || nk.indexOf('ARR') >= 0) && (nk.indexOf('TIME') >= 0 || nk.indexOf('TM') >= 0)) {
+                            timeIn = normMap[nk];
+                            break;
+                        }
+                    }
+                }
+
+                return { dateIn: dateIn, timeIn: timeIn, dateOut: dateOut, timeOut: timeOut };
+            }
+
             var groups = {};
             var firstValidDate = '';
             for (var ri = 0; ri < rows.length; ri++) {
@@ -113,16 +192,22 @@
                 var concRate = resolveConcRate(supplier, stdRate);
                 var material = String(r['MATERIAL'] || '-').trim();
                 if (!material || ['nan','none','null'].indexOf(material.toLowerCase()) >= 0) material = '-';
-                var dateIn = String(r['DATE'] || '').trim();
-                if (!firstValidDate && dateIn) firstValidDate = dateIn;
+                
+                var dt = resolveDatesAndTimes(r);
+                var dateIn = dt.dateIn;
+                var dateOut = dt.dateOut;
+                var timeIn = dt.timeIn;
+                var timeOut = dt.timeOut;
+                if (!firstValidDate && (dateIn || dateOut)) firstValidDate = dateIn || dateOut;
+
                 var processedRow = {
                     rst: String(r['RST'] || '').trim(),
                     vehicle_no: String(r['VEHICLE NO'] || '').trim(),
                     material: material,
                     date_in: dateIn,
-                    time_in: String(r['TIME'] || '').trim(),
-                    date_out: String(r['DATE.1'] || '').trim(),
-                    time_out: String(r['TIME.1'] || '').trim(),
+                    time_in: timeIn,
+                    date_out: dateOut,
+                    time_out: timeOut,
                     gross_wt: parseFloat(r['GROSS WEIGHT KG']) || 0,
                     tare_wt: parseFloat(r['TARE WEIGHT KG']) || 0,
                     net_wt: netWt,
