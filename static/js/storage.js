@@ -99,6 +99,58 @@
     };
 
     // ── LocalStorage: Payment Ledger (Billing Records + Payments + Arrears) ──
+    const MONTH_SORT_MAP = {
+        jan: 0, january: 0,
+        feb: 1, february: 1,
+        mar: 2, march: 2,
+        apr: 3, april: 3,
+        may: 4,
+        jun: 5, june: 5,
+        jul: 6, july: 6,
+        aug: 7, august: 7,
+        sep: 8, sept: 8, september: 8,
+        oct: 9, october: 9,
+        nov: 10, november: 10,
+        dec: 11, december: 11
+    };
+
+    function parseMonthYearKey(label) {
+        if (!label) return -1;
+        const s = String(label).trim();
+        const wordMatch = s.match(/^([a-zA-Z]+)\s+(\d{4})$/);
+        if (wordMatch) {
+            const m = MONTH_SORT_MAP[wordMatch[1].toLowerCase()];
+            const y = parseInt(wordMatch[2], 10);
+            if (m !== undefined && !isNaN(y)) return y * 12 + m;
+        }
+        const isoMatch = s.match(/^(\d{4})[-\/](\d{1,2})$/);
+        if (isoMatch) {
+            const y = parseInt(isoMatch[1], 10);
+            const m = parseInt(isoMatch[2], 10) - 1;
+            if (m >= 0 && m < 12) return y * 12 + m;
+        }
+        const slashMatch = s.match(/^(\d{1,2})[-\/](\d{4})$/);
+        if (slashMatch) {
+            const m = parseInt(slashMatch[1], 10) - 1;
+            const y = parseInt(slashMatch[2], 10);
+            if (m >= 0 && m < 12) return y * 12 + m;
+        }
+        return -1;
+    }
+
+    function sortMonthsChronological(months, descending) {
+        return months.slice().sort(function(a, b) {
+            const ka = parseMonthYearKey(a);
+            const kb = parseMonthYearKey(b);
+            if (ka !== kb) {
+                if (ka === -1) return 1;
+                if (kb === -1) return -1;
+                return descending ? (kb - ka) : (ka - kb);
+            }
+            return descending ? b.localeCompare(a) : a.localeCompare(b);
+        });
+    }
+
     const PaymentDB = {
         _getLedger: function() {
             const raw = localStorage.getItem(LEDGER_KEY);
@@ -130,6 +182,36 @@
         },
 
         /**
+         * Synchronize a billing month with the exact parties present in the latest CSV.
+         * Updates billed amounts and cleans up stale zero-payment parties removed from the CSV.
+         */
+        syncMonthParties: function(monthYear, partyTotalsMap) {
+            if (!monthYear || !partyTotalsMap) return;
+            const ledger = this._getLedger();
+            if (!ledger[monthYear]) ledger[monthYear] = {};
+
+            for (const partyName of Object.keys(partyTotalsMap)) {
+                if (partyName.toUpperCase() === 'CASH PARTY') continue;
+                if (!ledger[monthYear][partyName]) {
+                    ledger[monthYear][partyName] = { billed: 0, payments: [], totalPaid: 0 };
+                }
+                ledger[monthYear][partyName].billed = partyTotalsMap[partyName];
+            }
+
+            for (const existingParty of Object.keys(ledger[monthYear])) {
+                if (!Object.prototype.hasOwnProperty.call(partyTotalsMap, existingParty)) {
+                    const rec = ledger[monthYear][existingParty];
+                    if (!rec.payments || rec.payments.length === 0) {
+                        delete ledger[monthYear][existingParty];
+                    } else {
+                        rec.billed = 0;
+                    }
+                }
+            }
+            this._saveLedger(ledger);
+        },
+
+        /**
          * Record a payment from a party for a given month.
          */
         recordPayment: function(monthYear, partyName, paidAmount, paymentDate) {
@@ -156,12 +238,12 @@
         },
 
         /**
-         * Get full payment history for a party across all months.
+         * Get full payment history for a party across all months (chronological).
          */
         getPartyLedger: function(partyName) {
             const ledger = this._getLedger();
             const history = [];
-            for (const month of Object.keys(ledger).sort()) {
+            for (const month of sortMonthsChronological(Object.keys(ledger), false)) {
                 if (ledger[month][partyName]) {
                     const entry = ledger[month][partyName];
                     const pending = entry.billed - entry.totalPaid;
@@ -190,12 +272,12 @@
         },
 
         /**
-         * Get all parties with outstanding balances, across all months.
+         * Get all parties with outstanding balances, across all months (chronological).
          */
         getAllPendingParties: function() {
             const ledger = this._getLedger();
             const partyMap = {};
-            for (const month of Object.keys(ledger).sort()) {
+            for (const month of sortMonthsChronological(Object.keys(ledger), false)) {
                 for (const party of Object.keys(ledger[month])) {
                     const entry = ledger[month][party];
                     const pending = entry.billed - entry.totalPaid;
@@ -256,11 +338,11 @@
         },
 
         /**
-         * Get list of all months in the ledger.
+         * Get list of all months in the ledger (newest first chronologically).
          */
         getAllMonths: function() {
             const ledger = this._getLedger();
-            return Object.keys(ledger).sort().reverse();
+            return sortMonthsChronological(Object.keys(ledger), true);
         },
 
         /**

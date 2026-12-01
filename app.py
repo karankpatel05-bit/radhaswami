@@ -450,7 +450,24 @@ def process_csv():
         }), 400
 
     # Normalise column names (strip whitespace, uppercase)
-    df.columns = [c.strip().upper() for c in df.columns]
+    # If leading title/metadata lines precede the actual header row, detect header row
+    df.columns = [str(c).strip().upper() for c in df.columns]
+    if 'SUPPLIER' not in df.columns:
+        text_lines = None
+        for enc in ('utf-8', 'latin-1', 'cp1252', 'iso-8859-1'):
+            try:
+                text_lines = raw_bytes.decode(enc).splitlines()
+                break
+            except UnicodeDecodeError:
+                continue
+        if text_lines:
+            for idx, line in enumerate(text_lines[:20]):
+                upper_line = line.upper()
+                if 'SUPPLIER' in upper_line and ('NET WEIGHT' in upper_line or 'TOTAL CHRG' in upper_line):
+                    sliced = '\n'.join(text_lines[idx:])
+                    df = pd.read_csv(io.StringIO(sliced))
+                    df.columns = [str(c).strip().upper() for c in df.columns]
+                    break
 
     # ── Remove duplicate header rows (typo rows) ──
     if 'TOTAL CHRG' in df.columns:
@@ -493,8 +510,81 @@ def process_csv():
                 df[wt_col], errors='coerce'
             ).fillna(0)
 
+    MONTH_NAMES = {
+        'jan': 1, 'january': 1, 'feb': 2, 'february': 2,
+        'mar': 3, 'march': 3, 'apr': 4, 'april': 4, 'may': 5,
+        'jun': 6, 'june': 6, 'jul': 7, 'july': 7,
+        'aug': 8, 'august': 8, 'sep': 9, 'sept': 9, 'september': 9,
+        'oct': 10, 'october': 10, 'nov': 11, 'november': 11,
+        'dec': 12, 'december': 12,
+    }
+    FULL_MONTHS = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December',
+    ]
+
+    def parse_date_info(raw_val):
+        if raw_val is None or pd.isna(raw_val):
+            return None
+        s = str(raw_val).strip()
+        if not s or s.lower() in ('nan', 'none', 'null', 'nat', '-', '--', 'n/a'):
+            return None
+        s = re.sub(r'T\d{1,2}:\d{2}.*$', '', s, flags=re.I).strip()
+        s = re.sub(r'\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:AM|PM))?$', '', s, flags=re.I).strip()
+        s = re.sub(r',\s*\d{1,2}:\d{2}.*$', '', s).strip()
+        if not s or re.match(r'^0+[-\/.]0+[-\/.]0+$', s):
+            return None
+
+        year = month = None
+        day = 1
+        word_m = re.search(
+            r'\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|'
+            r'aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b',
+            s, flags=re.I
+        )
+        if word_m:
+            month = MONTH_NAMES.get(word_m.group(1).lower())
+            nums = re.findall(r'\d+', s)
+            for idx_n, tok in enumerate(nums):
+                if len(tok) == 4 and 1990 <= int(tok) <= 2099:
+                    year = int(tok)
+                    nums.pop(idx_n)
+                    break
+            if year is None and len(nums) == 1 and len(nums[0]) == 2:
+                year = 2000 + int(nums.pop(0))
+            elif year is None and len(nums) >= 2:
+                year = 2000 + int(nums.pop())
+            if nums and 1 <= int(nums[0]) <= 31:
+                day = int(nums[0])
+        elif re.match(r'^\d{8}$', s):
+            year, month, day = int(s[:4]), int(s[4:6]), int(s[6:8])
+        else:
+            parts = [p.strip() for p in re.split(r'[-\/.]+', s) if p.strip()]
+            if len(parts) >= 3 and all(p.isdigit() for p in parts[:3]):
+                p0, p1, p2 = int(parts[0]), int(parts[1]), int(parts[2])
+                if len(parts[0]) == 4:
+                    year, month, day = p0, p1, p2
+                    if month > 12 and 1 <= day <= 12:
+                        month, day = day, month
+                else:
+                    year = (2000 + p2) if len(parts[2]) == 2 else p2
+                    day, month = p0, p1
+                    if month > 12 and 1 <= day <= 12:
+                        month, day = p0, p1
+            elif len(parts) == 2 and all(p.isdigit() for p in parts):
+                a, b = int(parts[0]), int(parts[1])
+                if len(parts[0]) == 4:
+                    year, month = a, b
+                elif len(parts[1]) == 4:
+                    month, year = a, b
+
+        if year and month and 1990 <= year <= 2099 and 1 <= month <= 12 and 1 <= day <= 31:
+            return (f'{year:04d}-{month:02d}', f'{FULL_MONTHS[month - 1]} {year}')
+        return None
+
     def resolve_dates_and_times(record):
         norm_map = {}
+        ordered_keys = []
         for k, v in record.items():
             if pd.isna(v):
                 val = ''
@@ -504,67 +594,94 @@ def process_csv():
                     val = ''
             norm_key = re.sub(r'[^A-Z0-9]', '', str(k).upper())
             norm_map[norm_key] = val
+            ordered_keys.append(norm_key)
 
         def find_val(keys):
             for key in keys:
                 if norm_map.get(key):
-                    return norm_map[key]
-            return ''
+                    return key, norm_map[key]
+            return '', ''
 
         has_date2 = bool(norm_map.get('DATE2'))
         has_time2 = bool(norm_map.get('TIME2'))
 
         date_in_keys = (
-            ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE1', 'DATE', 'DATE0']
+            ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'FIRSTDATE', 'GROSSDATE', 'DATE1', 'DATE', 'DATE0', 'SLIPDATE', 'BILLDATE', 'WEIGHDATE', 'WTDATE', 'TXNDATE', 'TRANSDATE', 'CHALLANDATE', 'CREATEDDATE', 'RECORDDATE', 'DATETIME', 'TIMESTAMP', 'DT']
             if has_date2
-            else ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE', 'DATE0']
+            else ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'FIRSTDATE', 'GROSSDATE', 'DATE', 'DATE0', 'SLIPDATE', 'BILLDATE', 'WEIGHDATE', 'WTDATE', 'TXNDATE', 'TRANSDATE', 'CHALLANDATE', 'CREATEDDATE', 'RECORDDATE', 'DATETIME', 'TIMESTAMP', 'DT']
         )
-        date_in = find_val(date_in_keys)
+        date_in_key, date_in = find_val(date_in_keys)
 
         date_out_keys = (
-            ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE2', 'DATE1']
+            ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'SECONDDATE', 'TAREDATE', 'DATE2', 'DATE1']
             if has_date2
-            else ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE1', 'DATE2', 'DATE3']
+            else ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'SECONDDATE', 'TAREDATE', 'DATE1', 'DATE2', 'DATE3']
         )
-        date_out = find_val(date_out_keys)
+        date_out_key, date_out = find_val(date_out_keys)
 
         time_in_keys = (
-            ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME1', 'TIME', 'TIME0']
+            ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'FIRSTTIME', 'GROSSTIME', 'TIME1', 'TIME', 'TIME0']
             if has_time2
-            else ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME', 'TIME0']
+            else ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'FIRSTTIME', 'GROSSTIME', 'TIME', 'TIME0']
         )
-        time_in = find_val(time_in_keys)
+        _, time_in = find_val(time_in_keys)
 
         time_out_keys = (
-            ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME2', 'TIME1']
+            ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'SECONDTIME', 'TARETIME', 'TIME2', 'TIME1']
             if has_time2
-            else ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME1', 'TIME2', 'TIME3']
+            else ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'SECONDTIME', 'TARETIME', 'TIME1', 'TIME2', 'TIME3']
         )
-        time_out = find_val(time_out_keys)
+        _, time_out = find_val(time_out_keys)
 
         # Fallback: search for keys containing OUT/EXIT/DEP/DISP and DATE/TIME
         if not date_out:
-            for nk, val in norm_map.items():
+            for nk in ordered_keys:
+                val = norm_map[nk]
                 if val and any(x in nk for x in ('OUT', 'EXIT', 'DEP', 'DISP')) and any(x in nk for x in ('DATE', 'DT')):
                     date_out = val
+                    date_out_key = nk
                     break
 
         if not time_out:
-            for nk, val in norm_map.items():
+            for nk in ordered_keys:
+                val = norm_map[nk]
                 if val and any(x in nk for x in ('OUT', 'EXIT', 'DEP', 'DISP')) and any(x in nk for x in ('TIME', 'TM')):
                     time_out = val
                     break
 
         if not date_in:
-            for nk, val in norm_map.items():
+            for nk in ordered_keys:
+                val = norm_map[nk]
                 if val and any(x in nk for x in ('IN', 'ENTRY', 'ARR')) and any(x in nk for x in ('DATE', 'DT')):
                     date_in = val
+                    date_in_key = nk
                     break
 
         if not time_in:
-            for nk, val in norm_map.items():
+            for nk in ordered_keys:
+                val = norm_map[nk]
                 if val and any(x in nk for x in ('IN', 'ENTRY', 'ARR')) and any(x in nk for x in ('TIME', 'TM')):
                     time_in = val
+                    break
+
+        if not date_in:
+            for nk in ordered_keys:
+                if nk == date_out_key:
+                    continue
+                val = norm_map[nk]
+                if val and any(x in nk for x in ('DATE', 'DT', 'TIMESTAMP')) and parse_date_info(val):
+                    date_in = val
+                    date_in_key = nk
+                    break
+
+        if not date_out:
+            for nk in ordered_keys:
+                if nk == date_in_key:
+                    continue
+                val = norm_map[nk]
+                if val and any(x in nk for x in ('DATE', 'DT', 'TIMESTAMP')) and parse_date_info(val):
+                    date_out = val
+                    date_out_key = nk
                     break
 
         return date_in, time_in, date_out, time_out
@@ -578,22 +695,26 @@ def process_csv():
     # Drop rows with zero net weight (empty/junk rows)
     df = df[df['NET WEIGHT KG'] > 0].copy()
 
-    # Derive month/year from first valid date
-    month_year = datetime.now().strftime('%B %Y')
-    first_date = ''
+    # Derive predominant month/year across all valid CSV dates (prefer date_out, fallback date_in)
+    month_counts = {}
     for _, record in df.iterrows():
         d_in, _, d_out, _ = resolve_dates_and_times(record)
-        if d_in:
-            first_date = d_in
-            break
-        elif d_out and not first_date:
-            first_date = d_out
-    if first_date:
-        try:
-            parsed = pd.to_datetime(str(first_date), dayfirst=True)
-            month_year = parsed.strftime('%B %Y')
-        except Exception:
-            pass
+        parsed = parse_date_info(d_out) or parse_date_info(d_in)
+        if parsed:
+            sort_key, label = parsed
+            if sort_key not in month_counts:
+                month_counts[sort_key] = [0, label]
+            month_counts[sort_key][0] += 1
+
+    if month_counts:
+        # Highest trip count; tie-breaker: latest month chronologically
+        _, (_, month_year) = max(
+            month_counts.items(),
+            key=lambda kv: (kv[1][0], kv[0])
+        )
+    else:
+        file_parsed = parse_date_info(re.sub(r'[._]+', ' ', file.filename[:-4]))
+        month_year = file_parsed[1] if file_parsed else datetime.now().strftime('%B %Y')
 
     # ── Generate PDFs per supplier ──
     zip_buffer = io.BytesIO()

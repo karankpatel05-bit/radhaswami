@@ -65,7 +65,136 @@
         doc.text("Operator's Signature: _______________________", pw - 10, ph - 10, { align: 'right' });
     }
 
+    const FULL_MONTHS = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+
+    const MONTH_NAME_MAP = {
+        jan: 1, january: 1,
+        feb: 2, february: 2,
+        mar: 3, march: 3,
+        apr: 4, april: 4,
+        may: 5,
+        jun: 6, june: 6,
+        jul: 7, july: 7,
+        aug: 8, august: 8,
+        sep: 9, sept: 9, september: 9,
+        oct: 10, october: 10,
+        nov: 11, november: 11,
+        dec: 12, december: 12
+    };
+
+    function parseDateInfo(raw) {
+        if (raw === null || raw === undefined) return null;
+        var s = String(raw).trim();
+        if (!s) return null;
+        var low = s.toLowerCase();
+        if (low === 'nan' || low === 'none' || low === 'null' || low === 'nat' || low === '-' || low === '--' || low === 'n/a') {
+            return null;
+        }
+        // Strip ISO 'T...' or trailing time 'HH:MM(:SS)? (AM|PM)?'
+        s = s.replace(/T\d{1,2}:\d{2}.*$/i, '').trim();
+        s = s.replace(/\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:AM|PM))?$/i, '').trim();
+        // Also handle comma-separated date + time like "01/11/2026, 10:30:00"
+        s = s.replace(/,\s*\d{1,2}:\d{2}.*$/i, '').trim();
+        if (!s || /^0+[-\/.]0+[-\/.]0+$/.test(s)) return null;
+
+        var year = NaN, month = NaN, day = 1;
+
+        // 1. Named month anywhere (e.g. 01-Nov-2026, Nov 01 2026, November 2026, 2026-Nov-01)
+        var wordMatch = s.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i);
+        if (wordMatch) {
+            month = MONTH_NAME_MAP[wordMatch[1].toLowerCase()];
+            var nums = (s.match(/\d+/g) || []).map(function(n) { return { raw: n, val: parseInt(n, 10) }; });
+            for (var ni = 0; ni < nums.length; ni++) {
+                if (nums[ni].raw.length === 4 && nums[ni].val >= 1990 && nums[ni].val <= 2099) {
+                    year = nums[ni].val;
+                    nums.splice(ni, 1);
+                    break;
+                }
+            }
+            if (isNaN(year) && nums.length === 1 && nums[0].raw.length === 2) {
+                year = 2000 + nums[0].val;
+                nums.splice(0, 1);
+            } else if (isNaN(year) && nums.length >= 2) {
+                // e.g. 01-Nov-26 -> last 2-digit number is year
+                year = 2000 + nums[nums.length - 1].val;
+                nums.pop();
+            }
+            if (nums.length >= 1 && nums[0].val >= 1 && nums[0].val <= 31) {
+                day = nums[0].val;
+            }
+        } else if (/^\d{8}$/.test(s)) {
+            // 2. Compact YYYYMMDD
+            year = parseInt(s.slice(0, 4), 10);
+            month = parseInt(s.slice(4, 6), 10);
+            day = parseInt(s.slice(6, 8), 10);
+        } else {
+            // 3. Delimited numeric: DD/MM/YYYY, DD.MM.YYYY, DD-MM-YY, YYYY-MM-DD, MM/YYYY, YYYY-MM
+            var parts = s.split(/[-\/.]+/).map(function(p) { return p.trim(); }).filter(Boolean);
+            if (parts.length >= 3 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1]) && /^\d+$/.test(parts[2])) {
+                var p0 = parseInt(parts[0], 10);
+                var p1 = parseInt(parts[1], 10);
+                var p2 = parseInt(parts[2], 10);
+                if (parts[0].length === 4) {
+                    year = p0;
+                    month = p1;
+                    day = p2;
+                    if (month > 12 && day >= 1 && day <= 12) {
+                        var tmp = month; month = day; day = tmp;
+                    }
+                } else {
+                    year = parts[2].length === 2 ? (2000 + p2) : p2;
+                    day = p0;
+                    month = p1;
+                    // Fallback for MM/DD/YYYY when middle token > 12
+                    if (month > 12 && day >= 1 && day <= 12) {
+                        month = p0;
+                        day = p1;
+                    }
+                }
+            } else if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+                var a = parseInt(parts[0], 10);
+                var b = parseInt(parts[1], 10);
+                if (parts[0].length === 4) {
+                    year = a; month = b; day = 1;
+                } else if (parts[1].length === 4) {
+                    month = a; year = b; day = 1;
+                }
+            }
+        }
+
+        if (isNaN(year) || isNaN(month) || year < 1990 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) {
+            return null;
+        }
+        var mm = String(month).padStart(2, '0');
+        var dd = String(day).padStart(2, '0');
+        return {
+            year: year,
+            month: month,
+            day: day,
+            monthYear: FULL_MONTHS[month - 1] + ' ' + year,
+            sortKey: year + '-' + mm,
+            dateKey: year + '-' + mm + '-' + dd
+        };
+    }
+
+    function extractCSVHeaderSlice(csvText) {
+        var lines = csvText.split(/\r\n|\n|\r/);
+        var maxScan = Math.min(lines.length, 20);
+        for (var i = 0; i < maxScan; i++) {
+            var upper = lines[i].toUpperCase();
+            if (upper.indexOf('SUPPLIER') >= 0 && (upper.indexOf('NET WEIGHT') >= 0 || upper.indexOf('TOTAL CHRG') >= 0)) {
+                return i === 0 ? csvText : lines.slice(i).join('\n');
+            }
+        }
+        return csvText;
+    }
+
     const BillingEngine = {
+
+        parseDateInfo: parseDateInfo,
 
         analyzeCSV: async function(file) {
             var csvText = await new Promise(function(resolve, reject) {
@@ -74,6 +203,7 @@
                 reader.onerror = function() { reject(new Error('Failed to read file')); };
                 reader.readAsText(file, 'ISO-8859-1');
             });
+            csvText = extractCSVHeaderSlice(csvText);
             var parseResult = Papa.parse(csvText, { header: true, skipEmptyLines: true, transformHeader: function(h) { return h.trim().toUpperCase(); } });
             if (parseResult.errors && parseResult.errors.length > 0 && parseResult.data.length === 0) throw new Error('CSV parsing failed: ' + parseResult.errors[0].message);
             var rows = parseResult.data;
@@ -100,57 +230,66 @@
 
             function resolveDatesAndTimes(row) {
                 var normMap = {};
+                var orderedNormKeys = [];
                 for (var k in row) {
                     if (!Object.prototype.hasOwnProperty.call(row, k)) continue;
                     var val = String(row[k] === null || row[k] === undefined ? '' : row[k]).trim();
                     if (val.toLowerCase() === 'nan' || val.toLowerCase() === 'none' || val.toLowerCase() === 'null') val = '';
                     var normKey = k.toUpperCase().replace(/[^A-Z0-9]/g, '');
                     normMap[normKey] = val;
+                    orderedNormKeys.push(normKey);
                 }
 
                 function findVal(keys) {
                     for (var i = 0; i < keys.length; i++) {
                         if (normMap[keys[i]] !== undefined && normMap[keys[i]] !== '') {
-                            return normMap[keys[i]];
+                            return { key: keys[i], val: normMap[keys[i]] };
                         }
                     }
-                    return '';
+                    return { key: '', val: '' };
                 }
 
                 var hasDate2 = !!normMap['DATE2'];
                 var hasTime2 = !!normMap['TIME2'];
 
                 var dateInKeys = hasDate2
-                    ? ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE1', 'DATE', 'DATE0']
-                    : ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'DATE', 'DATE0'];
-                var dateIn = findVal(dateInKeys);
+                    ? ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'FIRSTDATE', 'GROSSDATE', 'DATE1', 'DATE', 'DATE0', 'SLIPDATE', 'BILLDATE', 'WEIGHDATE', 'WTDATE', 'TXNDATE', 'TRANSDATE', 'CHALLANDATE', 'CREATEDDATE', 'RECORDDATE', 'DATETIME', 'TIMESTAMP', 'DT']
+                    : ['DATEIN', 'INDATE', 'ENTRYDATE', 'ENTRYDT', 'INDT', 'FIRSTDATE', 'GROSSDATE', 'DATE', 'DATE0', 'SLIPDATE', 'BILLDATE', 'WEIGHDATE', 'WTDATE', 'TXNDATE', 'TRANSDATE', 'CHALLANDATE', 'CREATEDDATE', 'RECORDDATE', 'DATETIME', 'TIMESTAMP', 'DT'];
+                var dateInMatch = findVal(dateInKeys);
+                var dateIn = dateInMatch.val;
+                var dateInKey = dateInMatch.key;
 
                 var dateOutKeys = hasDate2
-                    ? ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE2', 'DATE1']
-                    : ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'DATE1', 'DATE2', 'DATE3'];
-                var dateOut = findVal(dateOutKeys);
+                    ? ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'SECONDDATE', 'TAREDATE', 'DATE2', 'DATE1']
+                    : ['DATEOUT', 'OUTDATE', 'EXITDATE', 'EXITDT', 'OUTDT', 'SECONDDATE', 'TAREDATE', 'DATE1', 'DATE2', 'DATE3'];
+                var dateOutMatch = findVal(dateOutKeys);
+                var dateOut = dateOutMatch.val;
+                var dateOutKey = dateOutMatch.key;
 
                 var timeInKeys = hasTime2
-                    ? ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME1', 'TIME', 'TIME0']
-                    : ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'TIME', 'TIME0'];
-                var timeIn = findVal(timeInKeys);
+                    ? ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'FIRSTTIME', 'GROSSTIME', 'TIME1', 'TIME', 'TIME0']
+                    : ['TIMEIN', 'INTIME', 'ENTRYTIME', 'ENTRYTM', 'INTM', 'FIRSTTIME', 'GROSSTIME', 'TIME', 'TIME0'];
+                var timeIn = findVal(timeInKeys).val;
 
                 var timeOutKeys = hasTime2
-                    ? ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME2', 'TIME1']
-                    : ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'TIME1', 'TIME2', 'TIME3'];
-                var timeOut = findVal(timeOutKeys);
+                    ? ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'SECONDTIME', 'TARETIME', 'TIME2', 'TIME1']
+                    : ['TIMEOUT', 'OUTTIME', 'EXITTIME', 'EXITTM', 'OUTTM', 'SECONDTIME', 'TARETIME', 'TIME1', 'TIME2', 'TIME3'];
+                var timeOut = findVal(timeOutKeys).val;
 
                 // Fallback: search for keys containing OUT/EXIT/DEP/DISP and DATE/TIME
                 if (!dateOut) {
-                    for (var nk in normMap) {
+                    for (var i = 0; i < orderedNormKeys.length; i++) {
+                        var nk = orderedNormKeys[i];
                         if (normMap[nk] && (nk.indexOf('OUT') >= 0 || nk.indexOf('EXIT') >= 0 || nk.indexOf('DEP') >= 0 || nk.indexOf('DISP') >= 0) && (nk.indexOf('DATE') >= 0 || nk.indexOf('DT') >= 0)) {
                             dateOut = normMap[nk];
+                            dateOutKey = nk;
                             break;
                         }
                     }
                 }
                 if (!timeOut) {
-                    for (var nk in normMap) {
+                    for (var i = 0; i < orderedNormKeys.length; i++) {
+                        var nk = orderedNormKeys[i];
                         if (normMap[nk] && (nk.indexOf('OUT') >= 0 || nk.indexOf('EXIT') >= 0 || nk.indexOf('DEP') >= 0 || nk.indexOf('DISP') >= 0) && (nk.indexOf('TIME') >= 0 || nk.indexOf('TM') >= 0)) {
                             timeOut = normMap[nk];
                             break;
@@ -158,15 +297,18 @@
                     }
                 }
                 if (!dateIn) {
-                    for (var nk in normMap) {
+                    for (var i = 0; i < orderedNormKeys.length; i++) {
+                        var nk = orderedNormKeys[i];
                         if (normMap[nk] && (nk.indexOf('IN') >= 0 || nk.indexOf('ENTRY') >= 0 || nk.indexOf('ARR') >= 0) && (nk.indexOf('DATE') >= 0 || nk.indexOf('DT') >= 0)) {
                             dateIn = normMap[nk];
+                            dateInKey = nk;
                             break;
                         }
                     }
                 }
                 if (!timeIn) {
-                    for (var nk in normMap) {
+                    for (var i = 0; i < orderedNormKeys.length; i++) {
+                        var nk = orderedNormKeys[i];
                         if (normMap[nk] && (nk.indexOf('IN') >= 0 || nk.indexOf('ENTRY') >= 0 || nk.indexOf('ARR') >= 0) && (nk.indexOf('TIME') >= 0 || nk.indexOf('TM') >= 0)) {
                             timeIn = normMap[nk];
                             break;
@@ -174,11 +316,62 @@
                     }
                 }
 
-                return { dateIn: dateIn, timeIn: timeIn, dateOut: dateOut, timeOut: timeOut };
+                // Generic fallback: any remaining column containing DATE/DT/TIMESTAMP with a parseable date
+                if (!dateIn) {
+                    for (var i = 0; i < orderedNormKeys.length; i++) {
+                        var nk = orderedNormKeys[i];
+                        if (nk === dateOutKey) continue;
+                        if (normMap[nk] && (nk.indexOf('DATE') >= 0 || nk.indexOf('DT') >= 0 || nk.indexOf('TIMESTAMP') >= 0) && parseDateInfo(normMap[nk])) {
+                            dateIn = normMap[nk];
+                            dateInKey = nk;
+                            break;
+                        }
+                    }
+                }
+                if (!dateOut) {
+                    for (var i = 0; i < orderedNormKeys.length; i++) {
+                        var nk = orderedNormKeys[i];
+                        if (nk === dateInKey) continue;
+                        if (normMap[nk] && (nk.indexOf('DATE') >= 0 || nk.indexOf('DT') >= 0 || nk.indexOf('TIMESTAMP') >= 0) && parseDateInfo(normMap[nk])) {
+                            dateOut = normMap[nk];
+                            dateOutKey = nk;
+                            break;
+                        }
+                    }
+                }
+
+                // Last-resort date scan across all columns if still no parseable date found
+                var fallbackParsed = null;
+                if (!parseDateInfo(dateOut) && !parseDateInfo(dateIn)) {
+                    for (var i = 0; i < orderedNormKeys.length; i++) {
+                        var nk = orderedNormKeys[i];
+                        if (!normMap[nk]) continue;
+                        if (nk.indexOf('WEIGHT') >= 0 || nk.indexOf('CHRG') >= 0 || nk.indexOf('RST') >= 0 || nk.indexOf('VEHICLE') >= 0 || nk.indexOf('SUPPLIER') >= 0) continue;
+                        var candidate = parseDateInfo(normMap[nk]);
+                        if (candidate) {
+                            fallbackParsed = candidate;
+                            if (!dateIn) dateIn = normMap[nk];
+                            break;
+                        }
+                    }
+                }
+
+                return {
+                    dateIn: dateIn,
+                    timeIn: timeIn,
+                    dateOut: dateOut,
+                    timeOut: timeOut,
+                    parsedDate: parseDateInfo(dateOut) || parseDateInfo(dateIn) || fallbackParsed
+                };
             }
 
+            var allRows = [];
             var groups = {};
             var firstValidDate = '';
+            var monthCounts = {};
+            var minDateObj = null;
+            var maxDateObj = null;
+
             for (var ri = 0; ri < rows.length; ri++) {
                 var r = rows[ri];
                 var totalChrgStr = String(r['TOTAL CHRG'] || '').trim();
@@ -192,15 +385,31 @@
                 var concRate = resolveConcRate(supplier, stdRate);
                 var material = String(r['MATERIAL'] || '-').trim();
                 if (!material || ['nan','none','null'].indexOf(material.toLowerCase()) >= 0) material = '-';
-                
+
                 var dt = resolveDatesAndTimes(r);
                 var dateIn = dt.dateIn;
                 var dateOut = dt.dateOut;
                 var timeIn = dt.timeIn;
                 var timeOut = dt.timeOut;
-                if (!firstValidDate && (dateIn || dateOut)) firstValidDate = dateIn || dateOut;
+                var parsedDate = dt.parsedDate;
+
+                if (!firstValidDate && parsedDate) firstValidDate = dateOut || dateIn;
+
+                if (parsedDate) {
+                    if (!monthCounts[parsedDate.sortKey]) {
+                        monthCounts[parsedDate.sortKey] = {
+                            sortKey: parsedDate.sortKey,
+                            monthYear: parsedDate.monthYear,
+                            count: 0
+                        };
+                    }
+                    monthCounts[parsedDate.sortKey].count++;
+                    if (!minDateObj || parsedDate.dateKey < minDateObj.dateKey) minDateObj = { dateKey: parsedDate.dateKey, raw: dateIn || dateOut };
+                    if (!maxDateObj || parsedDate.dateKey > maxDateObj.dateKey) maxDateObj = { dateKey: parsedDate.dateKey, raw: dateOut || dateIn };
+                }
 
                 var processedRow = {
+                    supplier: supplier,
                     rst: String(r['RST'] || '').trim(),
                     vehicle_no: String(r['VEHICLE NO'] || '').trim(),
                     material: material,
@@ -213,29 +422,96 @@
                     net_wt: netWt,
                     logged_rate: loggedRate,
                     std_rate: stdRate,
-                    concession_rate: concRate
+                    concession_rate: concRate,
+                    month_year: parsedDate ? parsedDate.monthYear : '',
+                    month_sort_key: parsedDate ? parsedDate.sortKey : '',
+                    date_sort_key: parsedDate ? parsedDate.dateKey : ''
                 };
+                allRows.push(processedRow);
                 if (!groups[supplier]) groups[supplier] = [];
                 groups[supplier].push(processedRow);
             }
             var suppliers = Object.keys(groups).sort();
             if (suppliers.length === 0) throw new Error('No valid supplier records found in CSV.');
 
-            var monthYear = 'Billing Period';
-            if (firstValidDate) {
-                var parts = firstValidDate.split(/[-\/]/);
-                if (parts.length >= 2) {
-                    var months = ['Jan','Feb','March','April','May','June','July','August','September','October','November','December'];
-                    var monthIdx = parseInt(parts[1], 10) - 1;
-                    var year = parts[2] ? (parts[2].length === 2 ? '20' + parts[2] : parts[2]) : new Date().getFullYear();
-                    if (monthIdx >= 0 && monthIdx < 12) monthYear = months[monthIdx] + ' ' + year;
+            var detectedMonths = Object.values(monthCounts).sort(function(a, b) {
+                return a.sortKey.localeCompare(b.sortKey);
+            });
+
+            var monthYear = '';
+            var dateSource = 'csv';
+            if (detectedMonths.length > 0) {
+                // Predominant month in CSV (highest trip count; tie-breaker: latest month)
+                var best = detectedMonths[0];
+                for (var mi = 1; mi < detectedMonths.length; mi++) {
+                    if (detectedMonths[mi].count > best.count ||
+                        (detectedMonths[mi].count === best.count && detectedMonths[mi].sortKey > best.sortKey)) {
+                        best = detectedMonths[mi];
+                    }
+                }
+                monthYear = best.monthYear;
+            } else {
+                // Fallback 1: check filename for month/year (e.g. nov_2026.csv, 2026-11.csv)
+                var fileParsed = file && file.name ? parseDateInfo(file.name.replace(/\.csv$/i, '').replace(/[_]+/g, ' ')) : null;
+                if (fileParsed) {
+                    monthYear = fileParsed.monthYear;
+                    dateSource = 'filename';
+                } else {
+                    var now = new Date();
+                    monthYear = FULL_MONTHS[now.getMonth()] + ' ' + now.getFullYear();
+                    dateSource = 'fallback';
                 }
             }
-            if (monthYear === 'Billing Period') {
-                var now = new Date();
-                monthYear = now.toLocaleString('default', { month: 'long', year: 'numeric' });
+
+            var dateRange = minDateObj && maxDateObj
+                ? (minDateObj.raw === maxDateObj.raw ? minDateObj.raw : (minDateObj.raw + ' to ' + maxDateObj.raw))
+                : '';
+
+            return {
+                groups: groups,
+                suppliers: suppliers,
+                allRows: allRows,
+                monthYear: monthYear,
+                detectedMonthYear: monthYear,
+                detectedMonths: detectedMonths,
+                selectedMonthFilter: 'ALL',
+                dateRange: dateRange,
+                dateSource: dateSource,
+                firstValidDate: firstValidDate
+            };
+        },
+
+        applyMonthFilter: function(analysis, monthSortKeyOrAll, overrideMonthYear) {
+            if (!analysis || !analysis.allRows) return analysis;
+            var filterKey = monthSortKeyOrAll || 'ALL';
+            var filteredRows = filterKey === 'ALL'
+                ? analysis.allRows
+                : analysis.allRows.filter(function(r) { return r.month_sort_key === filterKey; });
+
+            if (filteredRows.length === 0) {
+                filteredRows = analysis.allRows;
+                filterKey = 'ALL';
             }
-            return { groups: groups, suppliers: suppliers, monthYear: monthYear, firstValidDate: firstValidDate };
+
+            var groups = {};
+            for (var i = 0; i < filteredRows.length; i++) {
+                var r = filteredRows[i];
+                if (!groups[r.supplier]) groups[r.supplier] = [];
+                groups[r.supplier].push(r);
+            }
+            analysis.groups = groups;
+            analysis.suppliers = Object.keys(groups).sort();
+            analysis.selectedMonthFilter = filterKey;
+
+            if (overrideMonthYear && overrideMonthYear.trim()) {
+                analysis.monthYear = overrideMonthYear.trim();
+            } else if (filterKey !== 'ALL') {
+                var found = (analysis.detectedMonths || []).find(function(m) { return m.sortKey === filterKey; });
+                analysis.monthYear = found ? found.monthYear : analysis.detectedMonthYear;
+            } else {
+                analysis.monthYear = analysis.detectedMonthYear;
+            }
+            return analysis;
         },
 
         generateFromAnalysis: async function(analysis, onProgress) {
@@ -246,6 +522,7 @@
             var zip = new JSZip();
             var totalOverallAmount = 0;
             var summaryData = [];
+            var partyTotalsMap = {};
 
             for (var i = 0; i < totalParties; i++) {
                 var partyName = suppliers[i];
@@ -255,6 +532,9 @@
                 var result = this.buildInvoicePDF(partyName, partyRows, monthYear);
                 totalOverallAmount += result.grandTotal;
                 summaryData.push({ name: partyName, trips: partyRows.length, total: result.grandTotal });
+                if (partyName.toUpperCase() !== 'CASH PARTY') {
+                    partyTotalsMap[partyName] = result.grandTotal;
+                }
 
                 if (window.WeighDB && window.WeighDB.payments) {
                     window.WeighDB.payments.saveBillingRecord(monthYear, partyName, result.grandTotal);
@@ -273,6 +553,10 @@
                         zip.file('ARREARS_' + safeFileName + '.pdf', arrearsBlob);
                     }
                 }
+            }
+
+            if (window.WeighDB && window.WeighDB.payments && window.WeighDB.payments.syncMonthParties) {
+                window.WeighDB.payments.syncMonthParties(monthYear, partyTotalsMap);
             }
 
             // Summary PDF
@@ -312,6 +596,14 @@
                     window.AndroidBridge.saveBase64File(reader.result.split(',')[1], filename);
                 };
                 reader.readAsDataURL(blob);
+                return;
+            }
+            if (window.pywebview && window.pywebview.api && window.pywebview.api.save_base64_file) {
+                var winReader = new FileReader();
+                winReader.onloadend = function() {
+                    window.pywebview.api.save_base64_file(winReader.result.split(',')[1], filename);
+                };
+                winReader.readAsDataURL(blob);
                 return;
             }
             var url = URL.createObjectURL(blob);
